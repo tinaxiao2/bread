@@ -1840,6 +1840,83 @@ test('a parent keeps default ingredients, which fill a new recipe filed under it
   assert.deepEqual(stored.defaults['steamed buns'][0], { group: 'flour', type: 'AP', amount: '300', unit: 'g', note: '' });
 });
 
+test('Your progress: graphs over time that can be touched, each point opening its bake or recipe', async (t) => {
+  const page = await open(t, { db: FEATS });
+  await page.getByRole('button', { name: 'Stats', exact: true }).click();
+  const card = page.locator('.prog'), read = card.locator('.pread'), tabs = card.getByRole('tab');
+  assert.equal(await card.locator('.label').innerText(), '\u{1F4C8}YOUR PROGRESS');
+  assert.deepEqual(await tabs.evaluateAll((l) => l.map((x) => x.getAttribute('aria-label'))), ['Loaves', 'Rating', 'Flour', 'Recipes', 'Countries']);
+  assert.equal(await tabs.first().getAttribute('aria-selected'), 'true');
+  // it sits after the four number tiles, the full width, as tall as two of them
+  const boxes = await page.locator('.stats > .stat').evaluateAll((l) => l.slice(0, 5).map((x) => { const b = x.getBoundingClientRect(); return [b.width, b.height, x.classList.contains('prog')]; }));
+  assert.equal(boxes[4][2], true);
+  assert.ok(boxes[4][0] > boxes[0][0] * 2, 'full width');
+  assert.ok(Math.abs(boxes[4][1] - (boxes[0][1] * 2 + 12)) <= 6, 'two tiles tall: ' + boxes[4][1] + ' against ' + boxes[0][1]);
+
+  // each graph starts on the latest point: what it is, its value, its day
+  const says = async () => (await read.innerText()).replace(/\s+/g, ' ').trim();
+  assert.match(await says(), /Cinnamon Rolls \S+ 3 Nov 15$/);
+  await card.getByRole('tab', { name: 'Rating' }).click();
+  assert.match(await says(), /Cinnamon Rolls \S+ 5\.0 Nov 15$/);
+  await count(card.locator('svg > .pdot'), 3, 'a marker for each rated bake');
+  await card.getByRole('tab', { name: 'Flour' }).click();
+  assert.match(await says(), /Cinnamon Rolls \S+ 3\.3 lb Nov 15$/, 'the Flour used total');
+  await card.getByRole('tab', { name: 'Recipes' }).click();
+  assert.match(await says(), /Cinnamon Rolls \S+ 3 Nov 15$/);
+  await card.getByRole('tab', { name: 'Countries' }).click();
+  assert.match(await says(), /United States \S+ 3 Nov 15$/);
+  const texts = (sel) => card.locator(sel).evaluateAll((l) => l.map((x) => x.textContent));
+  assert.deepEqual(await texts('.pflag'), ['\u{1F1E8}\u{1F1F3}', '\u{1F1EB}\u{1F1F7}'], 'a flag where each country was first baked');
+  // one series each, on one scale that starts at zero, drawn as a line with no legend
+  await count(card.locator('.pline'), 1);
+  assert.deepEqual(await texts('svg .tick'), ['1', '2', '3', 'Nov 10', 'Nov 15']);
+  // the same points as a table, for a screen reader
+  assert.equal(await card.locator('table caption').innerText(), 'Countries');
+  assert.deepEqual(await card.locator('table tr').evaluateAll((l) => l.map((r) => r.textContent)), ['2026-11-10China1', '2026-11-12France2', '2026-11-15United States3']);
+
+  // touching the plot finds the nearest point; the arrow keys step along
+  await card.getByRole('tab', { name: 'Loaves' }).click();
+  const plot = card.locator('.pplot svg'), box = await plot.boundingBox();
+  await page.mouse.move(box.x + 30, box.y + box.height / 2);
+  assert.match(await says(), /Mantou \S+ 1 Nov 10$/);
+  await page.mouse.move(box.x + box.width * 0.45, box.y + 20);
+  assert.match(await says(), /Baguette \S+ 2 Nov 12$/);
+  await plot.focus();
+  await page.keyboard.press('ArrowRight');
+  assert.match(await says(), /Cinnamon Rolls \S+ 3 Nov 15$/);
+  await page.keyboard.press('Home');
+  assert.match(await says(), /Mantou \S+ 1 Nov 10$/);
+  // its name opens the bake
+  await read.getByRole('button').click();
+  assert.match(await page.locator('.screen h2').first().innerText(), /Mantou/);
+  await count(page.locator('.screen .scores'), 1, 'the bread\'s own page');
+  await page.getByRole('button', { name: 'Back' }).click();
+  // ...and on Recipes or Countries, the recipe of that first bake
+  await card.getByRole('tab', { name: 'Countries' }).click();
+  await page.mouse.move(box.x + box.width * 0.45, box.y + 30);
+  assert.match(await says(), /France \S+ 2 Nov 12$/);
+  await read.getByRole('button').click();
+  assert.match(await page.locator('.screen h2').first().innerText(), /Baguette/);
+  await count(page.locator('.screen .variation'), 1, 'the recipe\'s page');
+});
+
+test('Your progress shows only the graphs there is something for', async (t) => {
+  // nothing baked yet: no card at all
+  const empty = await open(t, { db: { 'recipes/r4': FEATS['recipes/r4'] } });
+  await empty.getByRole('button', { name: 'Stats', exact: true }).click();
+  await empty.locator('.stats').waitFor();
+  await count(empty.locator('.prog'), 0);
+  // one bake, with no rating, no flag and no flour: Loaves and Recipes only
+  const page = await open(t, { db: {
+    'recipes/r1': Object.assign({}, FEATS['recipes/r1'], { flag: '', ingredients: [] }),
+    'breads/1': Object.assign({}, FEATS['breads/1'], { ratings: { crust: 0, crumb: 0, taste: 0 } })
+  } });
+  await page.getByRole('button', { name: 'Stats', exact: true }).click();
+  assert.deepEqual(await page.locator('.prog').getByRole('tab').evaluateAll((l) => l.map((x) => x.getAttribute('aria-label'))), ['Loaves', 'Recipes']);
+  assert.match((await page.locator('.pread').innerText()).replace(/\s+/g, ' '), /Mantou \S+ 1 Nov 10/);
+  await count(page.locator('.prog svg .tick'), 2, 'one step up, and its day');
+});
+
 test('the Baked recipes can be sorted like the Gallery', async (t) => {
   const page = await open(t, { db: RANKED });
   await page.getByRole('button', { name: 'Recipes', exact: true }).click();
@@ -2354,7 +2431,7 @@ test('interface copy follows the owner\'s rules', async (t) => {
     const found = await page.evaluate(() => {
       const out = { headings: [], labels: [], other: [] };
       const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-      const ours = (el) => !el.closest('.tile, .rc .open, .rc .body, .opt, .suggest, .ings, .src, .method, .comments, .notes, .tname, .achs, .drum, #f-parent, #f-flag, #f-sort');
+      const ours = (el) => !el.closest('.tile, .rc .open, .rc .body, .opt, .suggest, .ings, .src, .method, .comments, .notes, .tname, .achs, .drum, .pread, #f-parent, #f-flag, #f-sort');
       document.querySelectorAll('h1,h2,h3').forEach((el) => { if (visible(el)) out.headings.push(el.textContent.trim()); });
       document.querySelectorAll('button, .label, .pill, .flag, option, label').forEach((el) => {
         if ((visible(el) || el.tagName === 'OPTION') && ours(el)) out.labels.push(el.textContent.trim());

@@ -1020,6 +1020,7 @@
           <${RecipeLinks} items=${st.recipeList} gray=${true} nav=${nav}/>
         <//>
         <${NumberTile} emoji="🌍" label="Countries" value=${st.countries.length} wide=${secondRow}/>
+        <${LGT.progress.Progress} nav=${nav}/>
         <div class="stat wide"><span class="label"><${Em} e="❤️"/>Most baked</span>
           <${Pick} item=${st.favorite} nav=${nav}>${st.favorite ? html`<small>${st.favorite.count}×</small>` : null}<//>
         </div>

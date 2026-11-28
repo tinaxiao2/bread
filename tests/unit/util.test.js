@@ -561,3 +561,26 @@ test('every program and proofing place has an emoji of its own', () => {
   assert.equal(new Set(programs.map((p) => p.emoji)).size, programs.length, 'no two programs share one');
   for (const p of U.PROOF_PLACES) assert.ok(p.emoji, p.label);
 });
+
+test('a graph\'s scale: round steps from zero, four at most', () => {
+  const ticks = (max, whole) => U.axisTicks(max, whole).ticks;
+  assert.deepEqual(ticks(3, true), [0, 1, 2, 3]);
+  assert.deepEqual(ticks(5, true), [0, 2, 4, 6]);
+  assert.deepEqual(ticks(23, true), [0, 10, 20, 30]);
+  assert.deepEqual(ticks(47, true), [0, 20, 40, 60]);
+  assert.deepEqual(ticks(365, true), [0, 100, 200, 300, 400]);
+  assert.deepEqual(ticks(12.3), [0, 5, 10, 15]);
+  assert.deepEqual(ticks(0.7), [0, 0.2, 0.4, 0.6, 0.8], 'no stray decimals');
+  assert.deepEqual(ticks(0.7, true), [0, 1], 'whole things are not counted in fractions');
+  assert.deepEqual(ticks(0), [0, 1]);
+  assert.deepEqual(ticks(null), [0, 1]);
+  for (const max of [1, 2, 7, 9, 13, 64, 99, 100, 101, 512, 0.3, 4.4, 8.8]) {
+    const a = U.axisTicks(max);
+    assert.ok(a.top >= max && a.ticks.length <= 5 && a.ticks[a.ticks.length - 1] === a.top, max + ': ' + JSON.stringify(a));
+  }
+  // days along the bottom: one apart per day, whatever the month or year
+  assert.equal(U.dayNumber('2026-11-28') - U.dayNumber('2026-11-10'), 18);
+  assert.equal(U.dayNumber('2027-01-01') - U.dayNumber('2026-12-31'), 1);
+  assert.equal(U.dayNumber('2028-03-01') - U.dayNumber('2028-02-28'), 2, 'a leap day');
+  assert.equal(U.dayNumber(''), null);
+});

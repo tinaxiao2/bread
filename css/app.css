@@ -812,6 +812,41 @@ img.ph.in { opacity: 1; }
   @keyframes drumTurn { 0% { transform: perspective(300px) rotateX(58deg) scale(.86); } 50% { transform: none; } 100% { transform: perspective(300px) rotateX(-58deg) scale(.86); } }
 }
 
+/* ---------- Your progress: one small graph at a time ----------
+   One series each, in the app's toffee (checked against the card: 3:1 and over); words and
+   numbers stay in the text colours. Grid and scale are hairlines that keep out of the way. */
+.prog .lrow { align-items: center; }
+.prog .label { margin-bottom: 0; }
+.ptabs { display: flex; gap: 2px; padding: 2px; border-radius: 99px; background: #EFE4D2; }
+.ptabs button { width: 32px; height: 26px; border-radius: 99px; display: grid; place-items: center; font-size: 14px; line-height: 1; filter: grayscale(.7); opacity: .65; }
+.ptabs button.on { background: var(--surface); box-shadow: 0 1px 3px rgba(60, 40, 20, .18); filter: none; opacity: 1; animation: segPop .24s var(--ease-out); }
+.ptabs button.on span { display: block; animation: hop .5s var(--spring); }
+.pplot { margin-top: 6px; }
+.pplot svg { display: block; overflow: visible; touch-action: pan-y; outline: none; cursor: crosshair; -webkit-user-select: none; user-select: none; }
+.pplot svg:focus-visible { outline: 2px solid var(--crust); outline-offset: 4px; border-radius: 8px; }
+.pplot .grid { stroke: var(--line); stroke-width: 1; }
+.pplot .tick { fill: var(--ink3); font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pline { fill: none; stroke: var(--toffee); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; animation: drawLine .9s var(--ease-out) backwards; }
+@keyframes drawLine { from { stroke-dashoffset: 1; } }
+.parea { fill: var(--toffee); opacity: .1; animation: areaIn .6s ease .4s backwards; }
+@keyframes areaIn { from { opacity: 0; } }
+.pdot { fill: var(--toffee); stroke: var(--surface); stroke-width: 2; }
+.pplot svg > .pdot { transform-box: fill-box; transform-origin: center; animation: badgePop .35s var(--spring) backwards; animation-delay: calc(var(--i, 0) * 22ms + .25s); }
+.pplot svg > .pdot.end { animation-delay: .8s; }
+.pflag { font-size: 12px; transform-box: fill-box; transform-origin: 50% 100%; animation: badgePop .4s var(--spring) backwards; animation-delay: calc(var(--i, 0) * 70ms + .3s); }
+.pcross { stroke: var(--ink3); stroke-width: 1; opacity: .5; }
+.psel, .pat { transition: transform .14s var(--ease-out); }
+.pat .halo { fill: var(--toffee); opacity: .16; transform-box: fill-box; transform-origin: center; animation: haloPulse 2.4s ease-in-out infinite; }
+@keyframes haloPulse { 0%, 100% { transform: scale(.7); } 50% { transform: scale(1.15); } }
+.pmark { font-size: 15px; }
+.pread { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; margin-top: 2px; }
+.pgo { display: flex; align-items: center; gap: 3px; min-width: 0; padding: 9px 0; margin: -9px 0; font-size: 15px; font-weight: 650; color: var(--crust-d); text-align: left; }
+.pgo .pwho { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pgo .icon { flex: none; width: 14px; height: 14px; color: var(--ink3); stroke-width: 2.4; }
+.pval { flex: none; display: flex; align-items: baseline; gap: 6px; font-size: 13px; }
+.stat .pval b { display: inline; font-size: 17px; line-height: 1.2; letter-spacing: 0; }
+.stat .pval small { display: inline; margin: 0; font-size: 12.5px; font-weight: 600; color: var(--ink2); }
+
 /* less motion asked for: everything is already where it ends, and nothing flies */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
