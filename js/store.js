@@ -77,6 +77,10 @@
   /** A bread counts as baked once it has a date. An entry dated "–" is still a plan. */
   function isBakedBread(b) { return !!(b && U.parseDate(b.date)); }
   function bakedOf(list) { return list.filter(isBakedBread); }
+  /** The day of the first bake in the log, or ''. */
+  function firstBake() {
+    return bakedOf(state.breads).map(function (b) { return b.date; }).sort()[0] || '';
+  }
   function recipe(id) { return find(state.recipes, id); }
   function breadsOf(recipeId) { return state.breads.filter(function (b) { return b.recipeId === recipeId; }); }
 
@@ -704,7 +708,7 @@
     bread: bread, recipe: recipe, breadsOf: breadsOf,
     lines: lines, lineOf: lineOf, lineById: lineById, tweakOf: tweakOf, tweakTitle: tweakTitle, previewName: previewName,
     groups: groups, groupOf: groupOf, groupByKey: groupByKey, toTry: toTry, setToTryOrder: setToTryOrder,
-    stats: stats, isBakedBread: isBakedBread, bakedOf: bakedOf,
+    stats: stats, isBakedBread: isBakedBread, bakedOf: bakedOf, firstBake: firstBake,
     recipeFlag: recipeFlag, breadFlag: breadFlag, groupFlag: groupFlag, flagsUsed: flagsUsed, labels: labels,
     labelFlag: labelFlag, parentChoices: parentChoices, renameLabel: renameLabel,
     labelCover: labelCover, setLabelCover: setLabelCover, groupPhotos: groupPhotos,

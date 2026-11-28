@@ -15,6 +15,7 @@ async function open(t, o = {}) {
     reducedMotion: o.reducedMotion ? 'reduce' : 'no-preference' });
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
+  if (o.now) await page.clock.setFixedTime(new Date(o.now));      // the day it is, for what depends on the calendar
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push(e.message));
@@ -1222,11 +1223,302 @@ test('with less motion asked for, nothing flies but the card still shows', async
   await page.getByRole('group', { name: 'Taste' }).getByRole('button', { name: '5 of 5' }).click();
   await page.waitForTimeout(400);
   await count(page.locator('.spark, .stagefx, .floaty, .rainy'), 0);
+  // nothing pops out of a choice, no ring, and the page opens and closes at once
+  await program(page, 9, 'Jam').click();
+  await page.waitForTimeout(200);
+  await count(page.locator('.puff, .ringfx, .peek'), 0);
+  assert.equal(await page.locator('.screen').getAttribute('style'), null, 'it does not open out of the tap');
   // and numbers are simply there
   await page.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('button', { name: 'Discard' }).click();
+  await count(page.locator('.screen'), 0);
   await page.getByRole('button', { name: 'Stats', exact: true }).click();
   assert.equal(await page.locator('.stat', { has: page.locator('.label', { hasText: /Loaves$/i }) }).locator('b').innerText(), '3');
+  const globe = page.locator('.stat', { has: page.locator('.label', { hasText: /Countries$/i }) }).first().locator('.em');
+  const face = await globe.innerText();
+  await page.waitForTimeout(1700);
+  assert.equal(await globe.innerText(), face, 'the globe keeps still');
+});
+
+// ---------- a third round of motion ----------
+// Every achievement already celebrated, so no card comes up unless a flow is about one.
+require('../../data/machine.js');
+require('../../js/util.js');
+require('../../js/achievements.js');
+const EVERY_ID = globalThis.LGT.achievements.evaluate({ loaves: [], flour: [], time: [], recipes: [] }).map((a) => a.id);
+const celebrated = (but = []) => ({ 'meta/achievements': { seen: Object.fromEntries(EVERY_ID.filter((id) => but.indexOf(id) < 0).map((id) => [id, '2026-11-28'])) } });
+const CALM = Object.assign({}, FEATS, celebrated());
+
+test('the title arrives a word at a time; the tab bar\'s pill follows the tab; pages open out of the tap and take a moment to leave', async (t) => {
+  const page = await open(t, { db: CALM, fx: true });
+  const title = page.locator('.top h1');
+  await title.waitFor();
+  assert.equal(await title.innerText(), "Let's Get This");
+  assert.match(await title.getAttribute('class'), /hello/);
+  await count(title.locator('span'), 3);
+  await page.locator('.puff').waitFor({ state: 'attached' });
+  assert.equal(await page.locator('.puff').innerText(), '\u{1F35E}', 'what the name is after pops out of the end of it');
+
+  // the pill is under the tab chosen, and the tab's page comes in from its side
+  const pill = page.locator('.tabind'), at = () => pill.evaluate((el) => el.style.getPropertyValue('--at').trim());
+  assert.equal(await at(), '0');
+  await page.getByRole('button', { name: 'Stats', exact: true }).click();
+  assert.equal(await at(), '2');
+  assert.match(await page.locator('.main').getAttribute('class'), /from-right/);
+  await page.getByRole('button', { name: 'Recipes', exact: true }).click();
+  assert.equal(await at(), '1');
+  assert.match(await page.locator('.main').getAttribute('class'), /from-left/);
+  await page.getByRole('button', { name: 'Gallery', exact: true }).click();
+  assert.doesNotMatch(await title.getAttribute('class'), /hello/, 'the title is only greeted once');
+
+  // a page opens out of the tile that was tapped
+  const tile = page.locator('.gal .tile', { hasText: 'Baguette' });
+  const box = await tile.boundingBox();
+  await tile.click();
+  const screen = page.locator('.screen');
+  await screen.waitFor();
+  const from = await screen.evaluate((el) => [parseFloat(el.style.getPropertyValue('--ox')), parseFloat(el.style.getPropertyValue('--oy'))]);
+  assert.ok(from[0] >= box.x && from[0] <= box.x + box.width && from[1] >= box.y && from[1] <= box.y + box.height, 'from inside the tile: ' + from);
+  // closing it: it is still there for a moment, on its way out, and no longer in the way
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.locator('.screen.leaving').waitFor({ state: 'attached' });
+  assert.equal(await page.locator('.screen.leaving').evaluate((el) => getComputedStyle(el).pointerEvents), 'none');
+  await screen.waitFor({ state: 'detached' });
+
+  // a photo opened whole grows from where it was tapped; the + button throws a ring
+  await tile.click();
+  await page.locator('.hero').click();
+  assert.match(await page.locator('.viewer').getAttribute('style'), /--ox:/);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await screen.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Add bread' }).click();
+  await page.locator('.ringfx').waitFor({ state: 'attached' });
+  await page.locator('.ringfx').waitFor({ state: 'detached' });
+});
+
+test('a new loaf is baked on its tile before the sparks; a dough only rises; a plan is not baked', async (t) => {
+  const page = await open(t, { db: CALM, fx: true });
+  await page.locator('.gal .tile').first().waitFor();
+  const lapse = (n) => page.locator('.stagefx.lapse.s' + n);
+  async function add(name, more) {
+    await page.getByRole('button', { name: 'Add bread' }).click();
+    await field(page, 'Name').fill(name);
+    await field(page, 'Date').fill('2026-11-20');
+    await more();
+    await save(page);
+  }
+  // baked in the machine: kneaded, risen, scored, golden, and only then the sparks and its emoji
+  await add('Sandwich loaf', () => program(page, 1, 'White').click());
+  for (const n of [1, 2, 3, 4]) await lapse(n).waitFor({ state: 'attached' });
+  await count(page.locator('.floaty'), 0);
+  await page.locator('.floaty').waitFor({ state: 'attached' });
+  assert.equal(await page.locator('.floaty').innerText(), '\u{1F35E}');
+  await page.locator('.stagefx').waitFor({ state: 'detached' });
+  await page.locator('.spark').first().waitFor({ state: 'detached' });
+
+  // a dough: kneaded and risen, no further
+  await add('Pizza dough', () => program(page, 8, 'Dough').click());
+  await lapse(2).waitFor({ state: 'attached' });
+  await page.locator('.floaty').waitFor({ state: 'attached' });
+  await count(page.locator('.stagefx.lapse.s3, .stagefx.lapse.s4'), 0);
+  await page.locator('.stagefx').waitFor({ state: 'detached' });
+  await page.locator('.spark').first().waitFor({ state: 'detached' });
+
+  // not baked yet: greeted, but nothing is baked on it
+  await add('Someday loaf', () => page.getByRole('button', { name: 'No date' }).click());
+  await page.locator('.floaty').waitFor({ state: 'attached' });
+  await count(page.locator('.stagefx'), 0);
+});
+
+test('one achievement\'s card has rays, and leaves into the Stats tab; over an open page it fades', async (t) => {
+  const page = await open(t, { db: Object.assign({}, FEATS, celebrated(['rolls'])), fx: true });
+  const card = page.locator('.unlock');
+  await card.waitFor();
+  assert.deepEqual(await card.locator('b').allInnerTexts(), ['Roll with it']);
+  assert.notEqual(await card.locator('.uemoji').evaluate((el) => getComputedStyle(el, '::before').content), 'none', 'rays behind its emoji');
+  await card.click();
+  assert.match(await card.getAttribute('class'), /fly/);
+  await card.waitFor({ state: 'detached' });
+  await page.locator('.tabbar .tab[data-tab="stats"] .icon.hop').waitFor();
+  await page.locator('.spark').first().waitFor({ state: 'attached' });
+
+  // with a page open, the tab cannot be seen: the card just fades
+  await page.evaluate(() => { const db = JSON.parse(localStorage.getItem('lgt-dev-db')); delete db['meta/achievements'].seen.rolls; localStorage.setItem('lgt-dev-db', JSON.stringify(db)); });
+  await page.reload();
+  await page.locator('.gal .tile').first().click();
+  await card.waitFor();
+  await card.click();
+  assert.match(await card.getAttribute('class'), /out/);
+  await card.waitFor({ state: 'detached' });
+});
+
+test('the form answers: a choice throws its emoji, a time that fills itself in flashes, flour where something is removed', async (t) => {
+  const page = await open(t, { db: CALM, fx: true });
+  await page.getByRole('button', { name: 'Add bread' }).click();
+  const puff = page.locator('.puff'), gone = () => count(puff, 0);
+  const puffed = async (emoji) => {
+    await puff.last().waitFor({ state: 'attached' });
+    assert.equal(await puff.last().innerText(), emoji);
+  };
+  await gone();                                                               // the title's own bread has left
+  // the name's emoji follows what is typed
+  const mark = page.locator('.lmark');
+  await count(mark, 0);
+  await field(page, 'Name').fill('Baguette');
+  assert.equal(await mark.innerText(), '\u{1F956}');
+  await field(page, 'Name').fill('Soft pretzels');
+  assert.equal(await mark.innerText(), '\u{1F968}');
+  await field(page, 'Name').fill('');
+  await count(mark, 0);
+  await field(page, 'Name').fill('Jam loaf');
+
+  // a program: its emoji, and the time it brings flashes; a time typed in does not
+  await program(page, 9, 'Jam').click();
+  await puffed('\u{1F353}');
+  await page.locator('#f-hours.filled').waitFor();
+  await page.locator('#f-minutes.filled').waitFor();
+  assert.equal(await field(page, 'Hours').inputValue(), '1');
+  await count(page.locator('.filled'), 0);                                     // the flash passes
+  await gone();
+  await field(page, 'Hours').fill('2');
+  await page.waitForTimeout(150);
+  await count(page.locator('.filled'), 0);
+  await program(page, 9, 'Jam').click();                                       // taken back: nothing pops
+  await page.waitForTimeout(150);
+  await gone();
+  // Dough brings its 25 minutes and the proof in the machine: both flash
+  await program(page, 8, 'Dough').click();
+  await puffed('\u{1F963}');
+  await page.locator('#f-proof-hours.filled').waitFor();
+  await page.locator('#f-proof-minutes.filled').waitFor();
+  assert.equal(await field(page, 'Proof minutes').inputValue(), '5');
+  await gone();
+  // proofing in the fridge: a snowflake
+  await page.getByRole('button', { name: 'Fridge', exact: true }).click();
+  await puffed('❄️');
+  await gone();
+
+  // an ingredient chip throws what it adds; a row removed leaves a puff of flour
+  await chip(page, 'Dairy').click();
+  await puffed('\u{1F95B}');
+  await gone();
+  await line(page, 'Dairy').getByRole('button', { name: 'Remove' }).click();
+  await page.locator('.spark.dot').first().waitFor({ state: 'attached' });
+  await count(line(page, 'Dairy'), 0);
+  await page.locator('.spark.dot').first().waitFor({ state: 'detached' });
+  // a photo removed, the same
+  await field(page, 'Photo').setInputFiles(await picture(page, '#c98a3f'));
+  await page.locator('.photos .photo.has').waitFor();
+  await page.locator('.stagefx').waitFor({ state: 'detached' });
+  await page.locator('.spark').first().waitFor({ state: 'detached' }).catch(() => {});
+  await page.getByRole('button', { name: 'Remove photo' }).click();
+  await page.locator('.spark.dot').first().waitFor({ state: 'attached' });
+  await count(page.locator('.photos .photo.has'), 0);
+});
+
+test('Stats is alive: the globe turns, a locked achievement shakes its head, one nearly earned catches the light', async (t) => {
+  const more = Object.assign({}, CALM, { 'breads/4': Object.assign({}, FEATS['breads/1'], { date: '2026-11-16', createdAt: 4, updatedAt: 4 }) });
+  const page = await open(t, { db: more, fx: true });
+  await page.getByRole('button', { name: 'Stats', exact: true }).click();
+  for (const how of ['sway', 'bob', 'flip', 'beat', 'twinkle', 'tick', 'tilt']) await page.locator('.stat .label .em.' + how).first().waitFor();
+  const globe = page.locator('.stat', { has: page.locator('.label', { hasText: /Countries$/i }) }).first().locator('.em');
+  const faces = new Set();
+  for (let i = 0; i < 8; i++) { faces.add(await globe.innerText()); await page.waitForTimeout(450); }
+  assert.ok(faces.size >= 2, 'the globe shows more than one face: ' + Array.from(faces).join(' '));
+
+  const box = page.locator('.awards');
+  await box.getByRole('button', { name: 'Show all' }).click();
+  const row = (name) => box.locator('.ach', { has: page.locator('b', { hasText: new RegExp('^' + name + '$') }) });
+  // four loaves of 500 g: 4.4 lb of the 5 for Flour child
+  assert.match(await row('Flour child').innerText(), /4\.4 \/ 5/);
+  await row('Flour child').locator('.bar.near').waitFor();
+  await count(row('Doughmesticated').locator('.bar.near'), 0);
+  await row('Doughmesticated').click();
+  await row('Doughmesticated').locator('.aemoji.nope').waitFor();
+});
+
+test('recipes arrive in turn; a sheet slides away; a label\'s recipes come in from the side of the arrow', async (t) => {
+  const r = (name, n, parent) => Object.assign({}, FEATS['recipes/r1'], { name, parent, line: 'r' + n, createdAt: n, updatedAt: n });
+  const db = Object.assign({}, celebrated(), { 'recipes/r1': r('Mantou', 1, 'Mantou'), 'recipes/r2': r('Milk Mantou', 2, 'Mantou'), 'recipes/r3': r('Brioche', 3, ''),
+    'breads/1': FEATS['breads/1'] });
+  const page = await open(t, { db, fx: true });
+  await page.getByRole('button', { name: 'Recipes', exact: true }).click();
+  await page.locator('.list.arriving .rc').first().waitFor();
+  await count(page.locator('.list.arriving'), 0);                             // ...and then they have arrived
+  await page.getByRole('tab', { name: /To try/ }).click();
+  await page.locator('.list.arriving .rc').first().waitFor();
+  await count(page.locator('.list.arriving'), 0);
+
+  // the Add recipe sheet, tapped away: it slides down before it goes
+  await page.getByRole('button', { name: 'Add recipe' }).click();
+  await page.locator('.sheet').waitFor();
+  await page.mouse.click(195, 60);
+  await page.locator('.dim.closing').waitFor({ state: 'attached' });
+  await page.locator('.dim').waitFor({ state: 'detached' });
+
+  // a label with two recipes (it opens on the one baked, the older of the two): each comes in
+  // from the side of the arrow pressed
+  await page.getByRole('tab', { name: /Baked/ }).click();
+  await page.locator('.rc .open').click();
+  await page.getByRole('button', { name: 'Previous recipe' }).click();
+  await page.locator('.page.dir-prev .linepane').waitFor();
+  assert.match(await page.locator('.linepane').innerText(), /Milk Mantou$/);
+  await page.getByRole('button', { name: 'Next recipe' }).click();
+  await page.locator('.page.dir-next .linepane').waitFor();
+  assert.doesNotMatch(await page.locator('.linepane').innerText(), /Milk/);
+});
+
+test('a pastry looks over the tab bar once the app has been open a while; it can be caught', async (t) => {
+  const page = await open(t, { db: CALM, fx: true });
+  await page.locator('.gal .tile').first().waitFor();
+  // not while a page is open on top
+  await page.getByRole('button', { name: 'Add bread' }).click();
+  assert.equal(await page.evaluate(() => window.LGT.fx.peek('\u{1F950}')), false);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.locator('.screen').waitFor({ state: 'detached' });
+  // by itself, some seconds after opening: it sits just behind the tab bar
+  const pastry = page.locator('.peek');
+  await pastry.waitFor({ timeout: 20000 });
+  await page.waitForTimeout(900);                                             // up, and looking about
+  const bar = await page.locator('.tabbar').boundingBox(), box = await pastry.boundingBox();
+  assert.ok(box.y < bar.y && box.y + box.height > bar.y - 44, 'looking over the bar: ' + JSON.stringify(box));
+  assert.equal(await pastry.evaluate((el) => Number(getComputedStyle(el).zIndex) < Number(getComputedStyle(document.querySelector('.tabbar')).zIndex)), true);
+  await pastry.waitFor({ state: 'detached', timeout: 6000 });
+  // caught: it bursts, and a few more fall
+  assert.equal(await page.evaluate(() => window.LGT.fx.peek('\u{1F950}')), true);
+  await page.waitForTimeout(900);
+  const at = await pastry.boundingBox();                                      // it never holds still, so tap where it is
+  await page.mouse.click(at.x + at.width / 2, at.y + 14);
+  await count(pastry, 0);
+  await page.locator('.spark.em').first().waitFor({ state: 'attached' });
+  await page.locator('.rainy').first().waitFor({ state: 'attached' });
+  assert.equal(await page.locator('.rainy').first().innerText(), '\u{1F950}');
+  await count(page.locator('.screen'), 0, 'the tap went to the pastry, not to what is under it');
+});
+
+test('a day worth marking: its emoji fall once when the app is opened that day', async (t) => {
+  const page = await open(t, { db: CALM, fx: true, now: '2026-12-25T10:00:00' });
+  await page.locator('.rainy').first().waitFor({ state: 'attached' });
+  const fell = new Set(await page.locator('.rainy').allInnerTexts());
+  assert.ok(fell.has('❄️') || fell.has('\u{1F384}'), 'snow or a tree: ' + Array.from(fell).join(' '));
+  await count(page.locator('.unlock'), 0);
+  await page.locator('.rainy').first().waitFor({ state: 'detached', timeout: 6000 });
+  // opened again the same day: not again
+  await page.reload();
+  await page.locator('.gal .tile').first().waitFor();
+  await page.waitForTimeout(1800);
+  await count(page.locator('.rainy'), 0);
+});
+
+test('the day of the first loaf is marked a year on; an ordinary day is not', async (t) => {
+  const page = await open(t, { db: CALM, fx: true, now: '2027-11-10T09:00:00' });
+  await page.locator('.rainy').first().waitFor({ state: 'attached' });
+  assert.ok((await page.locator('.rainy').allInnerTexts()).some((e) => e === '\u{1F382}'), 'a cake among them');
+  const other = await open(t, { db: CALM, fx: true, now: '2027-11-11T09:00:00' });
+  await other.locator('.gal .tile').first().waitFor();
+  await other.waitForTimeout(1800);
+  await count(other.locator('.rainy'), 0);
 });
 
 test('the Baked recipes can be sorted like the Gallery', async (t) => {

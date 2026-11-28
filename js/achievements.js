@@ -204,6 +204,23 @@
     var off = Math.round((d - easter(d.getFullYear())) / 86400000);
     return off >= -2 && off <= 1;
   }
+  /**
+   * A day worth marking when the app is opened: the days the calendar achievements are for, the
+   * new year, World Bread Day, and the day of the year the first loaf was baked. Each has the
+   * emoji that fall for it.
+   * day, first: YYYY-MM-DD (first: the first bake in the log, or ''). Returns { id, emojis } or null.
+   */
+  function occasion(day, first) {
+    var d = U.parseDate(day), md = String(day || '').slice(5);
+    if (!d) return null;
+    if (first && U.parseDate(first) && first < day && String(first).slice(5) === md) return { id: 'bakeversary', emojis: ['🎂', '🍞', '🎈'] };
+    if (onDay(['12-24', '12-25'])({ date: day })) return { id: 'christmas', emojis: ['❄️', '🎄', '❄️', '⭐'] };
+    if (md === '01-01') return { id: 'new-year', emojis: ['🎉', '✨', '🥂'] };
+    if (md === '02-14') return { id: 'valentine', emojis: ['❤️', '💛', '🤎'] };
+    if (atEaster({ date: day })) return { id: 'easter', emojis: ['🐣', '🌷', '🥚'] };
+    if (md === '10-16') return { id: 'bread-day', emojis: ['🍞', '🥖', '🥐', '🥨', '🥯'] };
+    return null;
+  }
   /** The name of the machine's program marked with a flag: names live in the machine data, not here. */
   function programName(flag) {
     var p = ((LGT.machine && LGT.machine.programs) || []).filter(function (x) { return x[flag]; })[0];
@@ -379,5 +396,5 @@
     return a.earned && (!day || (!!a.since && String(day) < a.since));
   }
 
-  LGT.achievements = { evaluate: evaluate, inOrder: inOrder, uncelebrated: uncelebrated, SOUTHEAST_ASIA: SOUTHEAST_ASIA };
+  LGT.achievements = { evaluate: evaluate, inOrder: inOrder, uncelebrated: uncelebrated, occasion: occasion, SOUTHEAST_ASIA: SOUTHEAST_ASIA };
 })(typeof window !== 'undefined' ? window : globalThis);

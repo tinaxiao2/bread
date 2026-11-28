@@ -238,3 +238,27 @@ test('shown with the earned first, latest on top, then the closest to being earn
   const locked = A.inOrder(A.evaluate({ loaves })).filter((a) => !a.earned);
   assert.equal(locked[0].id, 'loaves-13', '12 of 13 is the closest');
 });
+
+test('the days the app marks when it is opened', () => {
+  const id = (day, first) => { const o = A.occasion(day, first); return o ? o.id : null; };
+  assert.equal(id('2026-11-28', '2025-03-02'), null, 'an ordinary day');
+  assert.equal(id('2026-12-24'), 'christmas');
+  assert.equal(id('2026-12-25'), 'christmas');
+  assert.equal(id('2026-12-26'), null);
+  assert.equal(id('2027-01-01'), 'new-year');
+  assert.equal(id('2027-02-14'), 'valentine');
+  assert.equal(id('2027-03-26'), 'easter', 'Good Friday 2027');
+  assert.equal(id('2027-03-29'), 'easter', 'Easter Monday 2027');
+  assert.equal(id('2027-03-30'), null);
+  assert.equal(id('2027-10-16'), 'bread-day');
+  // the day of the year the first loaf was baked, from the year after
+  assert.equal(id('2027-03-02', '2025-03-02'), 'bakeversary');
+  assert.equal(id('2025-03-02', '2025-03-02'), null, 'not on the day itself');
+  assert.equal(id('2026-12-25', '2025-12-25'), 'bakeversary', 'her own day comes first');
+  assert.equal(id('', ''), null);
+  assert.equal(id('not a day'), null);
+  for (const day of ['2026-12-24', '2027-01-01', '2027-02-14', '2027-03-28', '2027-10-16']) {
+    const o = A.occasion(day, '');
+    assert.ok(o.emojis.length >= 3 && o.emojis.every((e) => typeof e === 'string' && e.length), day);
+  }
+});

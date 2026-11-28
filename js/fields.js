@@ -13,8 +13,10 @@
   /** A stable id for a form control, from its label. */
   function fid(label) { return 'f-' + String(label).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
 
+  /** A labelled part of a form. `mark` is a small emoji at the end of the label's line: it pops when it changes. */
   function Field(props) {
-    return html`<div class="field"><span class="label">${props.label}</span>${props.children}</div>`;
+    return html`<div class="field"><span class="label">${props.label}</span>${
+      props.mark ? html`<span class="lmark" key=${props.mark} aria-hidden="true">${props.mark}</span>` : null}${props.children}</div>`;
   }
 
   /** A text area that grows to fit what is in it. */
@@ -84,14 +86,15 @@
       <select id=${id + '-unit'} class="mini" aria-label="Unit" value=${ing.unit} onChange=${val(function (v) { set({ unit: v }); })}>
         ${U.UNITS.map(function (u) { return html`<option value=${u}>${u || '–'}</option>`; })}
       </select>
-      <button type="button" class="rm" aria-label="Remove" onClick=${props.onRemove}><${Icon} name="close"/></button>
+      <button type="button" class="rm" aria-label="Remove" onClick=${function (e) { LGT.fx.poof(e.currentTarget); props.onRemove(); }}><${Icon} name="close"/></button>
       ${ing.note ? html`<input id=${id + '-note'} class="mini note" value=${ing.note} aria-label="Note" onInput=${val(function (v) { set({ note: v }); })}/>` : null}
     </div>`;
   }
 
   function IngredientsEditor(props) {
     var list = props.list;
-    function add(group, name) {
+    function add(group, name, e) {
+      if (e) LGT.fx.puff(e.currentTarget, U.ingredientEmoji(group, name));
       var row = U.newIngredient(group, name);
       if (group === 'other' && !name) row._auto = false;         // a blank row is hers to name
       row._new = Date.now();                                     // so it can settle in; never saved
@@ -122,10 +125,10 @@
       })}
       <div class="addrow">
         ${kinds.map(function (g) {
-          return html`<button type="button" key=${g} onClick=${function () { add(g); }}><${Icon} name="plus"/>${U.GROUP_LABEL[g]}</button>`;
+          return html`<button type="button" key=${g} onClick=${function (e) { add(g, undefined, e); }}><${Icon} name="plus"/>${U.GROUP_LABEL[g]}</button>`;
         })}
         ${offered.slice(0, 8).map(function (n) {
-          return html`<button type="button" key=${'n-' + n} onClick=${function () { add('other', n); }}><${Icon} name="plus"/>${n}</button>`;
+          return html`<button type="button" key=${'n-' + n} onClick=${function (e) { add('other', n, e); }}><${Icon} name="plus"/>${n}</button>`;
         })}
         <button type="button" onClick=${function () { add('other', ''); }}><${Icon} name="plus"/>${U.GROUP_LABEL.other}</button>
       </div>
@@ -145,10 +148,26 @@
       })}
     </div>`;
   }
+  /**
+   * A whole number. When it changes by itself (a time the machine's program brings, a proof that
+   * starts at its usual length) it flashes, so what the form filled in is seen.
+   */
   function Num(props) {
-    return html`<input id=${fid(props.label)} class=${'input ' + (props.class || '')} inputmode="numeric" autocomplete="off" aria-label=${props.label}
-      value=${props.value === null || props.value === undefined ? '' : props.value}
-      onInput=${function (e) { props.onChange(e.target.value.replace(/[^\d]/g, '')); }}/>`;
+    var shown = props.value === null || props.value === undefined ? '' : String(props.value);
+    var el = useRef(null), was = useRef({ shown: shown, typed: null });
+    useEffect(function () {
+      var w = was.current;
+      if (shown !== w.shown && shown !== w.typed && shown !== '') LGT.fx.replay(el.current, 'filled');
+      w.shown = shown;
+      w.typed = null;
+    }, [shown]);
+    return html`<input ref=${el} id=${fid(props.label)} class=${'input ' + (props.class || '')} inputmode="numeric" autocomplete="off" aria-label=${props.label}
+      value=${shown}
+      onInput=${function (e) {
+        var v = e.target.value.replace(/[^\d]/g, '');
+        was.current.typed = v;
+        props.onChange(v);
+      }}/>`;
   }
 
   /** Where a proof happened and for how long. A proof after the first can be removed. */
@@ -160,7 +179,10 @@
           ${U.PROOF_PLACES.map(function (p) {
             var on = list.indexOf(p.id) >= 0;
             return html`<button type="button" key=${p.id} class=${on ? 'on' : ''} aria-pressed=${on}
-              onClick=${function () { props.onPlaces(on ? list.filter(function (x) { return x !== p.id; }) : list.concat([p.id])); }}>${p.label}</button>`;
+              onClick=${function (e) {
+                if (!on) LGT.fx.puff(e.currentTarget, p.emoji);
+                props.onPlaces(on ? list.filter(function (x) { return x !== p.id; }) : list.concat([p.id]));
+              }}>${p.label}</button>`;
           })}
         </div>
       <//>
@@ -168,7 +190,8 @@
         <div class="time">
           <${Num} label=${props.names + ' hours'} value=${t.h} onChange=${function (v) { props.onMinutes(U.joinMinutes(v, t.m)); }}/>h
           <${Num} label=${props.names + ' minutes'} value=${t.m} onChange=${function (v) { props.onMinutes(U.joinMinutes(t.h, v)); }}/>min
-          ${props.onRemove ? html`<button type="button" class="rm" aria-label=${'Remove ' + props.label} onClick=${props.onRemove}><${Icon} name="close"/></button>` : null}
+          ${props.onRemove ? html`<button type="button" class="rm" aria-label=${'Remove ' + props.label}
+            onClick=${function (e) { LGT.fx.poof(e.currentTarget); props.onRemove(); }}><${Icon} name="close"/></button>` : null}
         </div>
       <//>`;
   }
@@ -195,7 +218,10 @@
           ${LGT.machine.programs.map(function (p) {
             var on = chosen.indexOf(p.n) >= 0;
             return html`<button type="button" key=${p.n} class=${on ? 'on' : ''} aria-pressed=${on}
-              onClick=${function () { set({ programs: U.toggleProgram(chosen, p.n) }); }}><b>${p.n}</b>${p.name}</button>`;
+              onClick=${function (e) {
+                if (!on) LGT.fx.puff(e.currentTarget, p.emoji);
+                set({ programs: U.toggleProgram(chosen, p.n) });
+              }}><b>${p.n}</b>${p.name}</button>`;
           })}
         </div>
       <//>
@@ -302,13 +328,19 @@
           ${(r.originals || []).map(function (id) {
             return html`<div class="orig" key=${id}>
               <button type="button" aria-label="View original" onClick=${function () { props.onView({ id: id }); }}><${ui.Photo} id=${id}/></button>
-              <button type="button" class="x" aria-label="Remove" onClick=${function () { set({ originals: r.originals.filter(function (x) { return x !== id; }) }); }}><${Icon} name="close"/></button>
+              <button type="button" class="x" aria-label="Remove" onClick=${function (e) {
+                LGT.fx.poof(e.currentTarget.closest('.orig'));
+                set({ originals: r.originals.filter(function (x) { return x !== id; }) });
+              }}><${Icon} name="close"/></button>
             </div>`;
           })}
           ${pending.map(function (blob, n) {
             return html`<div class="orig" key=${'p' + n}>
               <button type="button" aria-label="View original" onClick=${function () { props.onView({ blob: blob }); }}><${ui.BlobImage} blob=${blob}/></button>
-              <button type="button" class="x" aria-label="Remove" onClick=${function () { props.onPending(pending.filter(function (b) { return b !== blob; })); }}><${Icon} name="close"/></button>
+              <button type="button" class="x" aria-label="Remove" onClick=${function (e) {
+                LGT.fx.poof(e.currentTarget.closest('.orig'));
+                props.onPending(pending.filter(function (b) { return b !== blob; }));
+              }}><${Icon} name="close"/></button>
             </div>`;
           })}
         </div>
@@ -388,7 +420,10 @@
             ${it.photo ? html`<${ui.Photo} id=${it.photo.thumb || it.photo.full}/>` : html`<${ui.BlobImage} blob=${it.blob}/>`}
           </button>
           <button type="button" class="x" aria-label="Remove photo"
-            onClick=${function () { props.onChange(items.filter(function (x) { return x.key !== k; })); }}><${Icon} name="close"/></button>
+            onClick=${function (e) {
+              LGT.fx.poof(e.currentTarget.closest('.photo'));
+              props.onChange(items.filter(function (x) { return x.key !== k; }));
+            }}><${Icon} name="close"/></button>
           <div class=${'pstage' + (it.stage ? '' : ' none')}>
             <span>${U.stageLabel(it.stage) || '–'}</span>
             <select aria-label="Stage" value=${it.stage || ''} onChange=${function (e) {

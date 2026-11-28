@@ -47,7 +47,8 @@ runtime.
 - `js/platform.js` – access to the artifact capabilities
 - `js/store.js` – data layer: live lists, saving, photo upload
 - `js/importer.js` – reading a recipe from an image
-- `js/fx.js` – celebrations: sparks, the achievement card, the little loaf for a bake's photos
+- `js/fx.js` – celebrations: sparks, the achievement card, the little loaf for a bake's photos,
+  where a page opens from, and the small things that pop out of a tap
 - `js/ui.js`, `js/fields.js`, `js/screens.js`, `js/app.js` – the interface
 - `js/vendor/htm-preact.js` – Preact + htm, vendored
 - `dev/` – local stand-in for the artifact runtime, and a dev server. Never published.
@@ -252,17 +253,21 @@ These are decisions the owner made. Keep them.
   makes it hop and throw sparks.
 - **Celebrations** (`js/fx.js`), in the manner of the owner's Throughline app: gold four-point
   sparks where something good just happened, and a dark card that springs up for a milestone.
-  - A new bread: its tile (marked `data-fresh`) settles in and throws sparks, with the emoji for
-    what was baked (`fx.breadEmoji`: 🥖 🥐 🥨 … else 🍞) floating up and the recipe's flag among
-    the sparks. If its tile is not on the page in front, the Gallery tab catches it instead.
+  - A new bread: its tile (marked `data-fresh`) settles in, the little loaf is baked on it in a few
+    quick beats (`fx.lapse`: dough, risen, scored, golden; a dough stops at risen; an entry dated
+    "–" is not baked at all), and then it throws sparks, with the emoji for what was baked
+    (`fx.breadEmoji`: 🥖 🥐 🥨 … else 🍞) floating up and the recipe's flag among the sparks. If its
+    tile is not on the page in front, the Gallery tab catches it instead (no loaf there).
   - A new recipe: the same on its To try row, with 📖; else on the Recipes tab.
   - A rating: the stars up to the one picked pop in turn and throw sparks, the most for five.
   - A photo: the little loaf at the photo's stage (see photo stages): a ball of dough, dough
     risen over a bowl, a scored pale loaf, a golden loaf with steam. Changing a photo's stage
     shows the loaf for the new one.
-  - An achievement earned: the card (emoji, name, goal) springs up about a second later, sparks
-    behind it; it leaves by itself or at a tap and never takes a tap meant for anything else.
-    Several at once share one card. The very first time, that is everything earned so far.
+  - An achievement earned: the card (emoji, name, goal) springs up about a second later (after a
+    new bread's own greeting, `fx.settling`), sparks behind it; it leaves by itself or at a tap and
+    never takes a tap meant for anything else. Several at once share one card. The very first
+    time, that is everything earned so far. A card for one has rays turning behind its emoji. It
+    leaves into the Stats tab, which hops as it catches it; with a page open on top it just fades.
   - Small ones: sparks where a dragged row or photo is dropped; a perfect 5.0 chip catches the
     light; a perfect loaf's page sparkles when opened; the tab icon hops when chosen; pages,
     sheets and dialogs arrive rather than appear; tapping the Gallery's title makes it hop, and
@@ -273,12 +278,52 @@ These are decisions the owner made. Keep them.
     chips, toggles and the flag pop when chosen; an achievement's emoji rains behind its card
     (`fx.rain`); five stars for crust, crumb and taste together throw stars (`fx.perfect`);
     the first bake of a recipe adds 🎉 to its sparks; marking a gift lifts the box's lid.
-  - Waiting is dough too (`ui.Dough`): kneaded while a recipe is read, rising while the log loads.
-  - Rules: decoration never blocks a tap (`pointer-events: none`), adds no copy, and stands
+  - Waiting is dough too (`ui.Dough`): kneaded while a recipe is read and in the Save button
+    while a form saves, rising while the log loads.
+  - The third round:
+    - **Pages open out of what was tapped** (`fx.origin` → `--ox`/`--oy` on the page, `ui.layer`)
+      and shrink away when closed: `nav.close` marks them `leaving` and takes them off 190 ms
+      later (at once when nothing should move). A leaving page takes no taps and is not "the page
+      in front". A photo opened whole grows from the tap too; a sheet tapped away slides down first.
+    - **Tab bar**: a butter pill glides to the tab chosen (`.tabind`), and the tab's page comes in
+      from that side. The + button throws a ring.
+    - **Opening the app**: the title arrives a word at a time and a 🍞 pops out of the end of it
+      (`fx.hello`, once per opening). Some seconds later a pastry looks over the tab bar and ducks
+      back (`fx.peek`, once per opening, only while the tabs are all there is to see; the kinds she
+      has baked). Tapping it catches it: it bursts and a few more fall. On a day worth marking, its emoji fall once that day (`achievements.occasion`:
+      the calendar achievements' days, New Year's Day, World Bread Day on Oct 16, and the day of
+      the year of her first bake; remembered in `lgt-occasion`).
+    - **Forms**: a small emoji at the end of the Name label follows the name typed
+      (`fx.breadEmoji`). Choosing a setting, a proofing place or an ingredient chip throws its
+      emoji (`fx.puff`); the emoji are data: `emoji` on each program in `data/machine.js` and each
+      of `util.PROOF_PLACES`, and `util.ingredientEmoji` for ingredients. A number that fills
+      itself in (a program's time, the machine's proof) flashes, as does the name when it follows
+      the recipe (`.filled`); what she types does not. Removing a row, a proof or a photo leaves
+      a puff of flour (`fx.poof`). Split throws ✂️. Check recipe opens with sparks (`fx.read`).
+    - **Pages**: photos fade in once loaded (`img.ph` → `.in`), and a page's photo comes into
+      focus as it does. Where the browser can tie motion to scrolling (`@supports
+      (animation-timeline: scroll())`) the photo falls behind a little as the page scrolls. The
+      page's flag waves; ingredient lines arrive in turn and the ones that differ glow; a tweak's
+      numeral is stamped; tapping a bread's stars makes them blink (`fx.twinkle`); the current
+      carousel dot is a pill; stepping between a label's recipes brings the next in from that side.
+    - **Lists**: Recipes rows arrive in turn, only while the list appears (`ui.useArriving`: a
+      row moved by dragging must not arrive again, because a moved element replays its CSS
+      animation); the Baked / To try counts pop when they change. In the Gallery the cards behind
+      a tile fan wider under a press, a gift's lid lifts as its tile arrives, and Dough breathes.
+    - **Stats**: cards arrive in turn; each heading's emoji has a small life of its own
+      (`ALIVE` in `js/screens.js`: the heart beats, the clock ticks, the wheat sways, the globe
+      turns through 🌍 🌎 🌏); the average's star spins in; a country's flag waves when its row
+      opens; a locked achievement shakes its head when tapped; a bar at 80% or more catches the
+      light.
+  - Rules: decoration never blocks a tap (`pointer-events: none`; the achievement card and the
+    pastry take only the tap meant for them), adds no copy, and stands
     down for `prefers-reduced-motion` (one blanket rule at the end of the stylesheet: cards still
-    show, nothing flies, numbers are simply there). `window.__lgtQuiet`
+    show, nothing flies, numbers are simply there, pages open and close at once; what is tied
+    to scrolling is switched off by name, since no duration shortens it). `window.__lgtQuiet`
     (set by the tests) turns it all off and holds CSS animation still (`html.quiet`); the flows
-    about celebrations open with `fx: true`.
+    about celebrations open with `fx: true`. Anything that must end in a set place is a keyframe
+    animation with both ends written out, not a transition from wherever an animation left it
+    (the achievement card's flight jumped until it was).
 - **Photo stages.** The owner takes a bake's photos at four moments: kneading, proofing, after
   the proof and before the bake, and baked. Each photo keeps its stage (`photos[].stage`;
   `util.STAGES`: Kneading, Proofing, Proofed, Baked). A new photo starts at the stage its place

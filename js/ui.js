@@ -116,10 +116,21 @@
     return html`<span class=${'doughfx s' + (props.stage || 1)} aria-hidden="true" dangerouslySetInnerHTML=${{ __html: LGT.fx.art(props.stage || 1) }}></span>`;
   }
 
-  /** A stored photo, by asset id. */
+  /**
+   * A stored photo, by asset id. It fades in once it has loaded (class `in`). One the phone
+   * already holds is there at once, except a page's own photo: that still comes into focus, so
+   * it is given a moment to be drawn out of focus first.
+   */
+  function arrived(img) {
+    if (!img || !img.complete || !img.naturalWidth) return;
+    var frame = root.requestAnimationFrame;
+    if (!frame || LGT.fx.still() || !img.closest('.hero')) { img.classList.add('in'); return; }
+    frame(function () { frame(function () { img.classList.add('in'); }); });
+  }
   function Photo(props) {
     if (!props.id) return null;
-    return html`<img src=${P.blobUrl(props.id)} alt="" loading="lazy" decoding="async"/>`;
+    return html`<img class="ph" src=${P.blobUrl(props.id)} alt="" loading="lazy" decoding="async" ref=${arrived}
+      onLoad=${function (e) { e.currentTarget.classList.add('in'); }}/>`;
   }
 
   /** An object URL for a Blob, released when the blob changes or the component goes away. */
@@ -144,9 +155,31 @@
     return s[0];
   }
 
+  /**
+   * True for a moment after a list appears, and again after `sig` changes. While it is, the
+   * list's rows arrive in turn; afterwards a row that is moved (dragged, or sorted elsewhere)
+   * does not arrive all over again.
+   */
+  var NOT_YET = {};
+  function useArriving(sig) {
+    var s = useState(NOT_YET), settled = s[0], setSettled = s[1];
+    useEffect(function () {
+      var t = setTimeout(function () { setSettled(sig); }, 900);
+      return function () { clearTimeout(t); };
+    }, [sig]);
+    return settled !== sig;
+  }
+
+  /** A sheet from the bottom. Tapping outside it sends it back down, then closes it. */
   function Sheet(props) {
-    function close(e) { if (e.target === e.currentTarget) props.onClose(); }
-    return html`<div class="dim" onClick=${close}>
+    var s = useState(false), closing = s[0], setClosing = s[1];
+    function close(e) {
+      if (e.target !== e.currentTarget || closing) return;
+      if (LGT.fx.still()) { props.onClose(); return; }
+      setClosing(true);
+      setTimeout(props.onClose, 190);
+    }
+    return html`<div class=${'dim' + (closing ? ' closing' : '')} onClick=${close}>
       <div class="sheet" role="dialog" aria-modal="true">
         <div class="grab"></div>
         ${props.title ? html`<h2 class="serif">${props.title}</h2>` : null}
@@ -169,15 +202,27 @@
 
   /** Full-size look at a photo: a stored one (id) or one not yet saved (blob). */
   function Viewer(props) {
-    return html`<div class="viewer" onClick=${props.onClose}>
+    var at = H.useRef(LGT.fx.origin()).current;                    // it grows from the photo that was tapped
+    return html`<div class="viewer" style=${at ? '--ox:' + at.x + 'px;--oy:' + at.y + 'px' : null} onClick=${props.onClose}>
       ${props.blob ? html`<${BlobImage} blob=${props.blob}/>` : html`<${Photo} id=${props.id}/>`}
       <button type="button" class="round" aria-label="Close" onClick=${props.onClose}><${Icon} name="close"/></button>
     </div>`;
   }
 
+  /**
+   * What every full-screen page puts on its outer element. `at` is the tap that opened it, so it
+   * opens out of that point; `leaving` is its last moment, while it shrinks away.
+   */
+  function layer(props) {
+    return {
+      class: 'screen' + (props.leaving ? ' leaving' : ''),
+      style: props.at ? '--ox:' + props.at.x + 'px;--oy:' + props.at.y + 'px' : null
+    };
+  }
+
   /** A full-screen page with a title bar: back on the left, an optional action on the right. */
   function Screen(props) {
-    return html`<div class="screen">
+    return html`<div ...${layer(props)}>
       <div class="bar"><div class="wrap">
         <button type="button" onClick=${props.onBack}>${props.backLabel || 'Cancel'}</button>
         <h2 class="serif">${props.title}</h2>
@@ -297,8 +342,8 @@
 
   LGT.ui = {
     moved: moved, useDragOrder: useDragOrder, Icon: Icon, Stars: Stars, Named: Named, Score: Score, Photo: Photo, BlobImage: BlobImage,
-    CountUp: CountUp, Dough: Dough,
+    CountUp: CountUp, Dough: Dough, useArriving: useArriving,
     useObjectUrl: useObjectUrl, useStore: useStore, STAR: STAR,
-    Sheet: Sheet, Confirm: Confirm, Viewer: Viewer, Screen: Screen
+    Sheet: Sheet, Confirm: Confirm, Viewer: Viewer, Screen: Screen, layer: layer
   };
 })(typeof window !== 'undefined' ? window : globalThis);

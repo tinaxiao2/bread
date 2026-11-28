@@ -417,3 +417,23 @@ test('room temperature water is just "Water"', () => {
   assert.equal(U.ingredientName({ group: 'water', type: 'Warm' }), 'Warm water');
   assert.equal(U.ingredientName({ group: 'water', type: '' }), 'Water');
 });
+
+test('a new ingredient row has an emoji: its group\'s, or the one its name calls for', () => {
+  assert.equal(U.ingredientEmoji('flour'), '\u{1F33E}');
+  assert.equal(U.ingredientEmoji('salt'), '\u{1F9C2}');
+  for (const g of U.GROUPS.filter((g) => g !== 'other')) assert.ok(U.ingredientEmoji(g), g + ' has one');
+  assert.equal(U.ingredientEmoji('other', 'Butter'), '\u{1F9C8}');
+  assert.equal(U.ingredientEmoji('other', 'Eggs'), '\u{1F95A}');
+  assert.equal(U.ingredientEmoji('other', 'Olive oil'), '\u{1FAD2}');
+  assert.notEqual(U.ingredientEmoji('other', 'Oil'), U.ingredientEmoji('other', 'Olive oil'), 'her plain Oil is not olive oil');
+  assert.equal(U.ingredientEmoji('other', 'Something new'), '\u{1F944}', 'a spoon for anything else');
+  assert.equal(U.ingredientEmoji('other', ''), '', 'nothing for a row with no name yet');
+  assert.equal(U.ingredientEmoji('other', '   '), '');
+});
+
+test('every program and proofing place has an emoji of its own', () => {
+  const programs = globalThis.LGT.machine.programs;
+  for (const p of programs) assert.ok(p.emoji, p.name);
+  assert.equal(new Set(programs.map((p) => p.emoji)).size, programs.length, 'no two programs share one');
+  for (const p of U.PROOF_PLACES) assert.ok(p.emoji, p.label);
+});

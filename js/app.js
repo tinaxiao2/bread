@@ -1,14 +1,32 @@
-/* The app shell: two tabs, the add button, and a stack of pages opened on top. */
+/* The app shell: three tabs, the add button, and a stack of pages opened on top. */
 (function (root) {
   var LGT = root.LGT = root.LGT || {};
   var H = root.htmPreact, html = H.html, useState = H.useState, useEffect = H.useEffect, useRef = H.useRef;
   var ui = LGT.ui, S = LGT.screens, Icon = ui.Icon;
+
+  var TABS = ['gallery', 'recipes', 'stats'];
+  /** How long a page takes to leave (its exit animation), in ms. */
+  var LEAVE = 190;
 
   function hashTab() {
     var h = root.location.hash;
     return h === '#recipes' ? 'recipes' : h === '#stats' ? 'stats' : 'gallery';
   }
   var seq = 0;
+
+  /** True the first time `key` is given this value on this device, which it then keeps. */
+  function firstTime(key, value) {
+    try {
+      if (localStorage.getItem(key) === value) return false;
+      localStorage.setItem(key, value);
+    } catch (e) { /* no storage: it is simply shown */ }
+    return true;
+  }
+  /** A bread of the kind she bakes, for the pastry that looks in. */
+  function pastry() {
+    var pool = LGT.store.getState().breads.map(function (b) { return LGT.fx.breadEmoji(b.name); }).concat(['🍞', '🥐']);
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
 
   function App() {
     var st = ui.useStore();
@@ -19,6 +37,14 @@
     var cs = useState(false), canImport = cs[0], setCanImport = cs[1];
     var stackRef = useRef(stack), mainRef = useRef(null);
     stackRef.current = stack;
+    function put(list) { stackRef.current = list; setStack(list); }
+
+    // A tab's page comes in from the side its tab is on.
+    var was = useRef(tab), side = useRef('');
+    if (was.current !== tab) {
+      side.current = TABS.indexOf(tab) > TABS.indexOf(was.current) ? ' from-right' : ' from-left';
+      was.current = tab;
+    }
 
     useEffect(function () {
       function onHash() { setTab(hashTab()); }
@@ -29,7 +55,7 @@
     useEffect(function () { if (mainRef.current) mainRef.current.scrollTop = 0; }, [tab]);
 
     // Achievements earned since they were last celebrated: the card springs up once for them.
-    // The first time ever, that is everything earned so far. A bread's own sparks go first.
+    // The first time ever, that is everything earned so far. A bread's own greeting goes first.
     var earned = useRef({ list: [], timer: null });
     useEffect(function () {
       var fresh = LGT.store.newAchievements(), e = earned.current;
@@ -38,35 +64,64 @@
       // ones earned a moment apart share a card
       e.list = e.list.concat(fresh);
       clearTimeout(e.timer);
-      e.timer = setTimeout(function () {
+      function show() {
+        var wait = LGT.fx.settling();
+        if (wait > 0) { e.timer = setTimeout(show, wait + 300); return; }
         var list = e.list;
         e.list = [];
         LGT.fx.unlock(LGT.achievements.inOrder(list));
-      }, 1300);
+      }
+      e.timer = setTimeout(show, 1300);
     }, [st.phase, st.breads, st.recipes, st.labelFlags, st.labelsLoaded, st.seenAchievements]);
+
+    // Once the log is there: a day worth marking gets its emoji (once that day), and a little
+    // later a pastry looks in over the tab bar (once each time the app is opened).
+    useEffect(function () {
+      if (st.phase !== 'ready' || LGT.fx.still()) return undefined;
+      var timers = [], day = LGT.util.today(), tries = 0;
+      var o = LGT.achievements.occasion(day, LGT.store.firstBake());
+      if (o && firstTime('lgt-occasion', day)) timers.push(setTimeout(function () { LGT.fx.rain(o.emojis, 18); }, 1100));
+      (function wait() {
+        timers.push(setTimeout(function () {
+          if (!LGT.fx.peek(pastry()) && ++tries < 6) wait();
+        }, tries ? 7000 : 11000 + Math.random() * 6000));
+      })();
+      return function () { timers.forEach(clearTimeout); };
+    }, [st.phase]);
 
     function go(t) {
       setTab(t);
       try { if (hashTab() !== t) root.location.hash = t; } catch (e) { /* the hash is a convenience only */ }
     }
     var nav = {
-      push: function (screen) { setStack(stackRef.current.concat([Object.assign({ key: ++seq }, screen)])); },
-      /** Close a page and anything opened on top of it. */
+      /** Open a page on top. It opens out of whatever was just tapped. */
+      push: function (screen) { put(stackRef.current.concat([Object.assign({ key: ++seq, at: LGT.fx.origin() }, screen)])); },
+      /** Close a page and anything opened on top of it. They take a moment to leave, unless nothing should move. */
       close: function (key) {
         var list = stackRef.current;
-        for (var i = 0; i < list.length; i++) if (list[i].key === key) { setStack(list.slice(0, i)); return; }
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].key !== key) continue;
+          if (list[i].leaving) return;
+          if (LGT.fx.still()) { put(list.slice(0, i)); return; }
+          var going = list.slice(i).map(function (s) { return s.key; });
+          put(list.map(function (s, n) { return n >= i ? Object.assign({}, s, { leaving: true }) : s; }));
+          setTimeout(function () {
+            put(stackRef.current.filter(function (s) { return going.indexOf(s.key) < 0; }));
+          }, LEAVE);
+          return;
+        }
       }
     };
 
     function page(s) {
-      if (s.kind === 'bread') return html`<${S.BreadPage} key=${s.key} k=${s.key} id=${s.id} nav=${nav}/>`;
-      if (s.kind === 'recipe') return html`<${S.RecipePage} key=${s.key} k=${s.key} id=${s.id} nav=${nav}/>`;
+      if (s.kind === 'bread') return html`<${S.BreadPage} key=${s.key} k=${s.key} at=${s.at} leaving=${s.leaving} id=${s.id} nav=${nav}/>`;
+      if (s.kind === 'recipe') return html`<${S.RecipePage} key=${s.key} k=${s.key} at=${s.at} leaving=${s.leaving} id=${s.id} nav=${nav}/>`;
       if (s.kind === 'breadForm') {
-        return html`<${S.BreadForm} key=${s.key} k=${s.key} breadId=${s.breadId} splitFromId=${s.splitFromId} fromRecipeId=${s.fromRecipeId}
-          canImport=${canImport} nav=${nav}/>`;
+        return html`<${S.BreadForm} key=${s.key} k=${s.key} at=${s.at} leaving=${s.leaving} breadId=${s.breadId} splitFromId=${s.splitFromId}
+          fromRecipeId=${s.fromRecipeId} canImport=${canImport} nav=${nav}/>`;
       }
       if (s.kind === 'recipeForm') {
-        return html`<${S.RecipeForm} key=${s.key} k=${s.key} recipeId=${s.recipeId} reading=${s.reading}
+        return html`<${S.RecipeForm} key=${s.key} k=${s.key} at=${s.at} leaving=${s.leaving} recipeId=${s.recipeId} reading=${s.reading}
           originals=${s.originals} closes=${s.closes} nav=${nav}/>`;
       }
       return null;
@@ -79,22 +134,25 @@
       </div></div>`;
     }
 
+    function tabButton(id, label) {
+      return html`<button type="button" data-tab=${id} class=${'tab' + (tab === id ? ' on' : '')} aria-current=${tab === id ? 'page' : null}
+        onClick=${function () { go(id); }}><${Icon} name=${id}/>${label}</button>`;
+    }
     return html`<div class="shell">
-      <div class="main" ref=${mainRef}>
+      <div class=${'main' + side.current} ref=${mainRef}>
         ${tab === 'stats' ? html`<${S.Stats} state=${st} nav=${nav}/>` : tab === 'recipes'
           ? html`<${S.Recipes} state=${st} nav=${nav} seg=${seg} onSeg=${setSeg} onAdd=${function () { setAdding('sheet'); }}/>`
           : html`<${S.Gallery} state=${st} nav=${nav}/>`}
       </div>
       <div class="fabwrap"><div class="wrap">
-        <button type="button" class="fab" aria-label="Add bread" onClick=${function () { nav.push({ kind: 'breadForm' }); }}><${Icon} name="plus"/></button>
+        <button type="button" class="fab" aria-label="Add bread" onClick=${function (e) {
+          LGT.fx.ring(e.currentTarget);
+          nav.push({ kind: 'breadForm' });
+        }}><${Icon} name="plus"/></button>
       </div></div>
       <nav class="tabbar"><div class="wrap">
-        <button type="button" data-tab="gallery" class=${'tab' + (tab === 'gallery' ? ' on' : '')} aria-current=${tab === 'gallery' ? 'page' : null}
-          onClick=${function () { go('gallery'); }}><${Icon} name="gallery"/>Gallery</button>
-        <button type="button" data-tab="recipes" class=${'tab' + (tab === 'recipes' ? ' on' : '')} aria-current=${tab === 'recipes' ? 'page' : null}
-          onClick=${function () { go('recipes'); }}><${Icon} name="recipes"/>Recipes</button>
-        <button type="button" data-tab="stats" class=${'tab' + (tab === 'stats' ? ' on' : '')} aria-current=${tab === 'stats' ? 'page' : null}
-          onClick=${function () { go('stats'); }}><${Icon} name="stats"/>Stats</button>
+        <span class="tabind" style=${'--at:' + TABS.indexOf(tab)} aria-hidden="true"></span>
+        ${tabButton('gallery', 'Gallery')}${tabButton('recipes', 'Recipes')}${tabButton('stats', 'Stats')}
       </div></nav>
       ${stack.map(page)}
       ${adding === 'sheet' ? html`<${S.AddRecipeSheet} canImport=${canImport}
@@ -106,6 +164,7 @@
         onDone=${function (result) {
           setAdding(null);
           nav.push({ kind: 'recipeForm', reading: result.reading, originals: result.originals });
+          LGT.fx.read();
         }}/>` : null}
     </div>`;
   }

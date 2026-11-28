@@ -113,7 +113,7 @@
       ${ings.length ? html`<ul class="ings">
         ${ings.map(function (i, n) {
           var detail = U.ingredientDetail(i);
-          return html`<li key=${n} class=${marks[n] ? 'diff' : ''}><span>${U.ingredientName(i)}${detail ? html`<em>${detail}</em>` : null}</span><b>${U.amountLabel(i)}</b></li>`;
+          return html`<li key=${n} class=${marks[n] ? 'diff' : ''} style=${'--k:' + Math.min(n, 14)}><span>${U.ingredientName(i)}${detail ? html`<em>${detail}</em>` : null}</span><b>${U.amountLabel(i)}</b></li>`;
         })}
       </ul>` : null}
       ${cells.length ? html`<div class="bake">
@@ -178,6 +178,12 @@
       <${ui.Dough} stage=${1}/>
       <button type="button" class="btn ghost sm" onClick=${function () { if (ctl.current) ctl.current.abort(); }}>Stop</button>
     </div>`;
+  }
+
+  /** The Save button at the end of a form: a little dough is kneaded in it while it saves. */
+  function SaveButton(props) {
+    return html`<button type="button" class=${'btn primary wide' + (props.saving ? ' saving' : '')} disabled=${props.disabled || props.saving}
+      onClick=${props.onClick}>${props.saving ? html`<${ui.Dough} stage=${1}/>` : null}Save</button>`;
   }
 
   function filesOf(e) {
@@ -269,7 +275,12 @@
     });
   }
 
+  var TITLE = ['Let\'s', 'Get', 'This'], opened = false;
   function Gallery(props) {
+    // The first time it is shown after the app opens, the title arrives a word at a time.
+    var hello = useRef(!opened), title = useRef(null);
+    opened = true;
+    useEffect(function () { if (hello.current) LGT.fx.hello(title.current); }, []);
     // The app opens on Recipes, by Rating; a change holds until the app is opened again.
     var vs = useState(remembered(VIEW_KEY, ['recipes', 'all'], 'recipes', true)), view = vs[0], setView = vs[1];
     var ss = useState(remembered(SORT_KEY, SORTS.map(function (o) { return o[0]; }), 'rating', true)), sort = ss[0], setSort = ss[1];
@@ -277,7 +288,9 @@
     var label = SORTS.filter(function (o) { return o[0] === sort; })[0][1];
     return html`<div class="wrap">
       <div class="top">
-        <h1 class="serif" onClick=${function (e) { LGT.fx.mark(e.currentTarget); }}>Let's Get This</h1><img class="mark" src="icons/icon.svg" alt=""/>
+        <h1 class=${'serif' + (hello.current ? ' hello' : '')} ref=${title} onClick=${function (e) { LGT.fx.mark(e.currentTarget); }}>${
+          TITLE.map(function (w, i) { return html`${i ? ' ' : ''}<span key=${w} style=${'--i:' + i}>${w}</span>`; })
+        }</h1><img class="mark" src="icons/icon.svg" alt=""/>
         <div class="controls">
           <div class="toggle" role="tablist">
             ${[['recipes', 'Recipes'], ['all', 'All']].map(function (o) {
@@ -347,11 +360,14 @@
     var rated = U.RATINGS.some(function (k) { return (b.ratings || {})[k[0]] > 0; });
     var notes = U.RATINGS.filter(function (k) { return (b.notes || {})[k[0]]; });
     var photos = U.photosOf(b), photo = photos.length > 0;
-    return html`<div class="screen">
+    return html`<div ...${ui.layer(props)}>
       <div class=${'floatbar' + (photo ? '' : ' solid')}><div class="wrap">
         <button type="button" class="round" aria-label="Back" onClick=${function () { nav.close(props.k); }}><${Icon} name="back"/></button>
         <span class="acts">
-          <button type="button" class="pillbtn" onClick=${function () { nav.push({ kind: 'breadForm', splitFromId: b.id }); }}>Split</button>
+          <button type="button" class="pillbtn" onClick=${function (e) {
+            LGT.fx.puff(e.currentTarget, '✂️');
+            nav.push({ kind: 'breadForm', splitFromId: b.id });
+          }}>Split</button>
           <button type="button" class="round" aria-label="Edit" onClick=${function () { nav.push({ kind: 'breadForm', breadId: b.id }); }}><${Icon} name="edit"/></button>
         </span>
       </div></div>
@@ -362,7 +378,7 @@
           <div class="date">${U.fmtDate(b.date, true) || '–'}${
             b.gifted ? html`<span class="gift" role="img" aria-label="Gifted"><${Icon} name="gift"/></span>` : null}</div>
           ${rated || notes.length || b.comments ? html`<div class="how">
-            ${rated ? html`<div class="scores" ref=${scores}>
+            ${rated ? html`<div class="scores" ref=${scores} onClick=${function (e) { LGT.fx.twinkle(e.currentTarget); }}>
               ${U.RATINGS.map(function (k) {
                 return html`<div key=${k[0]}><span class="label">${k[1]}</span><${ui.Stars} value=${b.ratings[k[0]]}/></div>`;
               })}
@@ -409,24 +425,26 @@
     var d = ui.useDragOrder(toTry.map(function (g) { return g.key; }), store.setToTryOrder);
     var rs = useState(remembered(RECIPES_SORT_KEY, SORTS.map(function (o) { return o[0]; }), 'recent', true)), rsort = rs[0], setRsort = rs[1];
     var shown = showBaked ? sorted('recipes', rsort) : d.order.map(function (k) { return byKey[k]; }).filter(Boolean);
+    var which = props.seg + ':' + (showBaked ? rsort : ''), arriving = ui.useArriving(which);
     return html`<div class="wrap">
       <div class="top"><h1 class="serif">Recipes</h1></div>
       <div class="seg" role="tablist">
-        <button type="button" role="tab" aria-selected=${showBaked} class=${showBaked ? 'on' : ''} onClick=${function () { props.onSeg('baked'); }}>Baked${baked.length ? html` <small>${baked.length}</small>` : null}</button>
-        <button type="button" role="tab" aria-selected=${!showBaked} class=${showBaked ? '' : 'on'} onClick=${function () { props.onSeg('try'); }}>To try${toTry.length ? html` <small>${toTry.length}</small>` : null}</button>
+        <button type="button" role="tab" aria-selected=${showBaked} class=${showBaked ? 'on' : ''} onClick=${function () { props.onSeg('baked'); }}>Baked${baked.length ? html` <small key=${baked.length}>${baked.length}</small>` : null}</button>
+        <button type="button" role="tab" aria-selected=${!showBaked} class=${showBaked ? '' : 'on'} onClick=${function () { props.onSeg('try'); }}>To try${toTry.length ? html` <small key=${toTry.length}>${toTry.length}</small>` : null}</button>
       </div>
       ${showBaked ? html`<div class="listsort"><${SortBy} id="f-recipes-sort" options=${SORTS} value=${rsort}
         onChange=${function (v) { setRsort(v); remember(RECIPES_SORT_KEY, v, true); }}/></div>` : null}
       <div class="list">
         ${showBaked ? null : html`<button type="button" class="add" onClick=${props.onAdd}><${Icon} name="plus"/>Add recipe</button>`}
       </div>
-      <div class=${'list' + (showBaked ? '' : ' ranked') + (d.dragging ? ' dragging' : '')} ref=${showBaked ? null : d.box}>
-        ${shown.map(function (g) {
+      <div class=${'list' + (showBaked ? '' : ' ranked') + (d.dragging ? ' dragging' : '') + (arriving ? ' arriving' : '')} key=${which}
+          ref=${showBaked ? null : d.box}>
+        ${shown.map(function (g, i) {
           function open() { nav.push({ kind: 'recipe', id: g.latest.id }); }
           var last = g.breads[0], cover = store.groupPhotos(g)[0];
           var fresh = g.lines.some(function (l) { return store.justAdded('recipe', l.id); });
           return html`<div class=${'rc' + (d.dragging === g.key ? ' lifted' : '') + (fresh ? ' fresh' : '')} key=${g.key}
-              data-fresh=${fresh ? 'recipe' : null} ...${showBaked ? {} : d.item(g.key)}>
+              data-fresh=${fresh ? 'recipe' : null} style=${place(i)} ...${showBaked ? {} : d.item(g.key)}>
             <div class="rtop">
               <button type="button" class="open" onClick=${open}>
                 ${last ? html`<span class="thumb">${cover ? html`<${ui.Photo} id=${cover.thumb || cover.full}/>` : html`<${Icon} name="loaf"/>`}</span>` : null}
@@ -462,6 +480,7 @@
     if (g) gkey.current = g.key;
     var v = useState(null), view = v[0], setView = v[1];
     var rn = useState(null), editing = rn[0], setEditing = rn[1];         // { name, cover } while the label is being edited
+    var sd = useState(''), side = sd[0], setSide = sd[1];                 // which arrow was pressed: the recipe comes in from that side
     useEffect(function () { if (!g) nav.close(props.k); }, [!g]);
     if (!g) return null;
     function saveLabel() {
@@ -474,18 +493,18 @@
     if (!line || list.indexOf(line) < 0) line = list[0];
     var at = list.indexOf(line), many = line.tweaks.length > 1, first = line.tweaks[0];
     function edit(rv) { nav.push({ kind: 'recipeForm', recipeId: rv.id }); }
-    function step(d) { var next = list[at + d]; if (next) setLineId(next.id); }
+    function step(d) { var next = list[at + d]; if (next) { setLineId(next.id); setSide(d > 0 ? ' dir-next' : ' dir-prev'); } }
     // every photo of every bake under it, newest bake first; split copies share theirs
     var photos = store.groupPhotos(g);
     var heading = html`<${ui.Named} flag=${g.label ? g.flag : line.flag} name=${g.label ? g.name : line.name}/>`;
-    return html`<div class="screen">
+    return html`<div ...${ui.layer(props)}>
       <div class=${'floatbar' + (photos.length ? '' : ' solid')}><div class="wrap">
         <button type="button" class="round" aria-label="Back" onClick=${function () { nav.close(props.k); }}><${Icon} name="back"/></button>
         ${many ? null : html`<button type="button" class="round" aria-label="Edit" onClick=${function () { edit(first); }}><${Icon} name="edit"/></button>`}
       </div></div>
       <div class="scroll">
         ${photos.length ? html`<${Hero} photos=${photos} onView=${setView}/>` : null}
-        <div class=${'wrap page' + (photos.length ? '' : ' nohero')}>
+        <div class=${'wrap page' + (photos.length ? '' : ' nohero') + side}>
           <h2 class="serif">${heading}${g.label ? html`<button type="button" class="round sm" aria-label="Edit parent"
             onClick=${function () { setEditing({ name: g.name, cover: photos[0] || null }); }}><${Icon} name="edit"/></button>` : null}</h2>
           <div class="tags">
@@ -614,21 +633,32 @@
     function useReading(result) {
       setOverlay(null);
       nav.push({ kind: 'recipeForm', reading: result.reading, originals: result.originals, closes: props.k });
+      LGT.fx.read();
     }
     var auto = f.named ? '' : store.previewName({ id: props.breadId || null, baseRecipeId: f.baseRecipeId, recipe: recipeOf(f.draft) });
     var name = auto || f.name;
+    // The name follows the recipe by itself: it flashes when it does, so the change is seen.
+    var nameEl = useRef(null), autoWas = useRef(auto);
+    useEffect(function () {
+      if (auto && auto !== autoWas.current) LGT.fx.replay(nameEl.current, 'filled');
+      autoWas.current = auto;
+    }, [auto]);
     function save() {
       if (!name.trim() || busy === 'saving') return;
       setBusy('saving');
       // a recipe baked for the very first time
-      var firstBake = !!U.parseDate(f.date) && !!baseLine && !baseLine.baked;
+      var dated = !!U.parseDate(f.date), firstBake = dated && !!baseLine && !baseLine.baked;
+      // the loaf is baked on its new tile as far as this entry got: a plan not at all, a dough half way
+      var stages = !dated ? 0 : U.isBaked(recipeOf(f.draft).bake) ? 4 : 2;
       store.saveBread({
         id: props.breadId || null,
         bread: { name: name, date: f.date, ratings: f.ratings, notes: f.notes, comments: f.comments, gifted: f.gifted },
         pics: f.pics, splitFrom: splitting ? props.splitFromId : null, recipe: recipeOf(f.draft), baseRecipeId: f.baseRecipeId, originalBlobs: f.pending
       }).then(function () {
         nav.close(props.k);
-        if (!editing) LGT.fx.greet('bread', { emoji: LGT.fx.breadEmoji(name), flag: U.flagEmoji(f.draft.flag), more: firstBake ? ['🎉'] : [] });
+        if (!editing) {
+          LGT.fx.greet('bread', { emoji: LGT.fx.breadEmoji(name), flag: U.flagEmoji(f.draft.flag), more: firstBake ? ['🎉'] : [], stages: stages });
+        }
       }, function () { setBusy('failed'); });
     }
     function remove() {
@@ -645,7 +675,7 @@
     }).slice(0, 4) : [];
 
     return html`<${ui.Screen} title=${editing ? 'Edit bread' : splitting ? 'Split bread' : 'New bread'} onBack=${back}
-        onGo=${save} goDisabled=${!name.trim() || busy === 'saving'}>
+        at=${props.at} leaving=${props.leaving} onGo=${save} goDisabled=${!name.trim() || busy === 'saving'}>
       ${editing || splitting ? null : html`<div class="quick">
         ${store.getState().recipes.length ? html`<button type="button" onClick=${function () { setOverlay('recipes'); }}><${Icon} name="recipes"/>Use recipe</button>` : null}
         ${props.canImport ? html`<label class="filebtn"><${Icon} name="image"/>From photo
@@ -653,10 +683,10 @@
             onChange=${function (e) { var files = filesOf(e); if (files.length) setOverlay({ files: files }); }}/>
         </label>` : null}
       </div>`}
-      <${Field} label="Name">
+      <${Field} label="Name" mark=${name.trim() ? LGT.fx.breadEmoji(name) : ''}>
         <div class="namerow">
         <${F.FlagPicker} value=${f.draft.flag} onChange=${function (v) { set(function (cur) { return { draft: Object.assign({}, cur.draft, { flag: v }) }; }); }}/>
-        <input id="f-name" class="input" value=${name} aria-label="Name" autocomplete="off"
+        <input id="f-name" class="input" ref=${nameEl} value=${name} aria-label="Name" autocomplete="off"
           onInput=${function (e) { var v = e.target.value; set({ name: v, named: !!v.trim() }); }}/>
         </div>
         ${matches.length ? html`<div class="suggest">
@@ -695,7 +725,7 @@
       <div class="formend">
         ${busy === 'failed' ? html`<div class="err" role="alert">Not saved</div>` : null}
         ${busy === 'photo' ? html`<div class="err" role="alert">Photo not added</div>` : null}
-        <button type="button" class="btn primary wide" disabled=${!name.trim() || busy === 'saving'} onClick=${save}>Save</button>
+        <${SaveButton} saving=${busy === 'saving'} disabled=${!name.trim()} onClick=${save}/>
         ${editing ? html`<button type="button" class="btn danger wide" onClick=${function () { setOverlay('delete'); }}>Delete</button>` : null}
       </div>
       ${overlay === 'recipes' ? html`<${RecipePicker} onClose=${function () { setOverlay(null); }} onPick=${useRecipe}/>` : null}
@@ -753,8 +783,8 @@
     function back() { if (dirty) setOverlay('discard'); else nav.close(props.k); }
 
     return html`<${ui.Screen} title=${props.reading ? 'Check recipe' : editing ? 'Edit recipe' : 'New recipe'} onBack=${back}
-        onGo=${save} goDisabled=${!d.name.trim() || busy === 'saving'}>
-      <${Field} label="Name">
+        at=${props.at} leaving=${props.leaving} onGo=${save} goDisabled=${!d.name.trim() || busy === 'saving'}>
+      <${Field} label="Name" mark=${d.name.trim() ? LGT.fx.breadEmoji(d.name) : ''}>
         <div class="namerow">
           <${F.FlagPicker} value=${d.flag} onChange=${function (v) { set({ draft: Object.assign({}, d, { flag: v }) }); }}/>
           <input id="f-name" class="input" value=${d.name} aria-label="Name" autocomplete="off"
@@ -770,7 +800,7 @@
         onView=${function (x) { setOverlay({ view: x }); }}/>
       <div class="formend">
         ${busy === 'failed' ? html`<div class="err" role="alert">Not saved</div>` : null}
-        <button type="button" class="btn primary wide" disabled=${!d.name.trim() || busy === 'saving'} onClick=${save}>Save</button>
+        <${SaveButton} saving=${busy === 'saving'} disabled=${!d.name.trim()} onClick=${save}/>
         ${editing && !inUse ? html`<button type="button" class="btn danger wide" onClick=${function () { setOverlay('delete'); }}>Delete</button>` : null}
       </div>
       ${overlay === 'discard' ? html`<${ui.Confirm} title="Discard changes?" action="Discard"
@@ -821,10 +851,26 @@
       els.forEach(function (el) { el.style.fontSize = size + 'px'; });
     }
   }
+  /**
+   * The emoji in front of a Stats heading. Each has a small life of its own (`alive`: how it
+   * moves, in the stylesheet): the heart beats, the clock ticks, the wheat sways. The globe turns:
+   * its three faces follow one another.
+   */
+  var ALIVE = { '🌾': 'sway', '🍞': 'bob', '📖': 'flip', '❤️': 'beat', '⭐': 'twinkle', '🌟': 'twinkle late', '⏱️': 'tick', '🏆': 'tilt', '🗺️': 'sway late' };
+  var GLOBE = ['🌍', '🌎', '🌏'];
+  function Em(props) {
+    var turning = props.e === GLOBE[0], s = useState(0), face = s[0], setFace = s[1];
+    useEffect(function () {
+      if (!turning || LGT.fx.still()) return undefined;
+      var t = setInterval(function () { setFace(function (n) { return (n + 1) % GLOBE.length; }); }, 1500);
+      return function () { clearInterval(t); };
+    }, [turning]);
+    return html`<span class=${'em ' + (ALIVE[props.e] || '')} aria-hidden="true">${turning ? GLOBE[face] : props.e}</span>`;
+  }
   /** A number tile. Tapping its heading opens it full width with the list behind the number. */
   function NumberTile(props) {
     var tappable = !!props.onToggle;
-    var head = html`<span class="label"><span class="em" aria-hidden="true">${props.emoji}</span>${props.label}</span>
+    var head = html`<span class="label"><${Em} e=${props.emoji}/>${props.label}</span>
       <b><${ui.CountUp} value=${props.value} format=${props.format}/></b>`;
     return html`<div class=${'stat' + (props.wide ? ' wide' : '')}>
       ${tappable ? html`<button type="button" class="tilehead" aria-expanded=${!!props.open} onClick=${function (e) {
@@ -861,6 +907,8 @@
   }
   /** How many countries, and how many achievements, a list shows until it is opened. */
   var COUNTRY_ROWS = 5, ACHIEVEMENT_ROWS = 5;
+  /** How far along an achievement is before its bar catches the light. */
+  var NEARLY = 0.8;
   /** The button under a shortened list: how many more there are, and a chevron that turns over. */
   function More(props) {
     return props.total > props.rows ? html`<button type="button" class=${'cmore' + (props.open ? ' open' : '')}
@@ -876,14 +924,14 @@
     var list = LGT.achievements.inOrder(store.achievements());
     var s = useState(false), all = s[0], setAll = s[1];
     var earned = list.filter(function (a) { return a.earned; }).length;
-    return html`<div class="stat wide awards"><div class="lrow"><span class="label"><span class="em" aria-hidden="true">🏆</span>Achievements</span>
+    return html`<div class="stat wide awards"><div class="lrow"><span class="label"><${Em} e="🏆"/>Achievements</span>
         <span class="n flush">${earned} / ${list.length}</span></div>
       <ul class="achs">
         ${list.slice(0, all ? list.length : ACHIEVEMENT_ROWS).map(function (a) {
-          var counted = !a.earned && a.need > 1;
+          var counted = !a.earned && a.need > 1, far = Math.min(a.have / a.need, 1);
           var body = html`<span class="aemoji" aria-hidden="true">${a.emoji}</span>
             <span class="atext"><b>${a.name}</b><span class="agoal">${a.goal}</span>
-              ${counted ? html`<span class="bar"><i style=${'width:' + Math.round(Math.min(a.have / a.need, 1) * 100) + '%'}></i></span>` : null}</span>
+              ${counted ? html`<span class=${'bar' + (far >= NEARLY ? ' near' : '')}><i style=${'width:' + Math.round(far * 100) + '%'}></i></span>` : null}</span>
             <span class="aside">${a.earned ? U.fmtDate(a.date) : counted ? Math.min(a.have, a.need) + ' / ' + a.need : ''}</span>`;
           return html`<li key=${a.id}>${a.earned
             ? html`<button type="button" class="ach" onClick=${function (e) {
@@ -891,7 +939,7 @@
               LGT.fx.replay(badge, 'hop');
               LGT.fx.sparkleAt(badge, 8, { spread: 38 });
             }}>${body}</button>`
-            : html`<div class="ach locked">${body}</div>`}</li>`;
+            : html`<div class="ach locked" onClick=${function (e) { LGT.fx.replay(e.currentTarget.querySelector('.aemoji'), 'nope'); }}>${body}</div>`}</li>`;
         })}
       </ul>
       <${More} total=${list.length} rows=${ACHIEVEMENT_ROWS} open=${all} onToggle=${function () { setAll(!all); }}/>
@@ -932,16 +980,16 @@
           <${RecipeLinks} items=${st.recipeList} gray=${true} nav=${nav}/>
         <//>
         <${NumberTile} emoji="🌍" label="Countries" value=${st.countries.length} wide=${secondRow}/>
-        <div class="stat wide"><span class="label"><span class="em" aria-hidden="true">❤️</span>Most baked</span>
+        <div class="stat wide"><span class="label"><${Em} e="❤️"/>Most baked</span>
           <${Pick} item=${st.favorite} nav=${nav}>${st.favorite ? html`<small>${st.favorite.count}×</small>` : null}<//>
         </div>
-        <div class="stat wide"><span class="label"><span class="em" aria-hidden="true">⭐</span>Highest rated</span>
+        <div class="stat wide"><span class="label"><${Em} e="⭐"/>Highest rated</span>
           <${Pick} item=${st.highestRated} nav=${nav}>${st.highestRated ? html`<${ui.Score} value=${st.highestRated.rating}/>` : null}<//>
         </div>
-        <div class="stat wide"><span class="label"><span class="em" aria-hidden="true">🌟</span>Average rating</span>
+        <div class="stat wide"><span class="label"><${Em} e="🌟"/>Average rating</span>
           <b class="avg">${st.average === null ? '–' : html`<${ui.CountUp} value=${st.average} format=${U.fmtRating}/><svg viewBox="0 0 24 24" aria-hidden="true"><path d=${ui.STAR}/></svg>`}</b>
         </div>
-        <div class="stat wide"><span class="label"><span class="em" aria-hidden="true">⏱️</span>Time spent</span><b><${ui.CountUp} value=${st.minutes} format=${U.fmtSpan}/></b></div>
+        <div class="stat wide"><span class="label"><${Em} e="⏱️"/>Time spent</span><b><${ui.CountUp} value=${st.minutes} format=${U.fmtSpan}/></b></div>
         <${Achievements}/>
         ${st.countries.length ? html`<div class="statsort">
           <div class="sortby">
@@ -951,7 +999,7 @@
             </select>
           </div>
         </div>` : null}
-        ${st.countries.length ? html`<div class="stat wide places"><div class="lrow"><span class="label"><span class="em" aria-hidden="true">🗺️</span>Countries</span>
+        ${st.countries.length ? html`<div class="stat wide places"><div class="lrow"><span class="label"><${Em} e="🗺️"/>Countries</span>
           <span class="n">${st.countries.reduce(function (n, c) { return n + c.tried; }, 0)} / ${st.countries.reduce(function (n, c) { return n + c.count; }, 0)}</span></div>
           <ul class="countries">
             ${countries.slice(0, allCountries ? countries.length : COUNTRY_ROWS).map(function (c) {

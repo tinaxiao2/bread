@@ -109,6 +109,27 @@
   var STARTING = ['flour', 'water', 'yeast', 'salt'];
   /** Counted, not weighed: a new row of one of these starts at 1, with no unit. */
   var COUNTED = /^eggs?$/i;
+  /** What pops out of a chip when a row is added: by group, and for a named ingredient by its name. */
+  var GROUP_EMOJI = { flour: '🌾', water: '💧', dairy: '🥛', yeast: '🫧', salt: '🧂', sugar: '🍬' };
+  var NAMED_EMOJI = [
+    [/butter/i, '🧈'], [/egg/i, '🥚'], [/olive/i, '🫒'], [/\boil\b/i, '🫗'], [/honey|molasses|syrup/i, '🍯'], [/milk|cream|yog/i, '🥛'],
+    [/chees|parmesan|cheddar|queijo/i, '🧀'], [/garlic/i, '🧄'], [/onion|scallion|chive|leek/i, '🧅'], [/potato/i, '🥔'], [/banana/i, '🍌'],
+    [/lemon|citrus/i, '🍋'], [/orange/i, '🍊'], [/chocolate|cocoa/i, '🍫'], [/raisin|grape|currant/i, '🍇'], [/apple/i, '🍎'],
+    [/pumpkin|squash/i, '🎃'], [/carrot/i, '🥕'], [/coconut/i, '🥥'], [/corn/i, '🌽'], [/rice/i, '🍚'], [/tomato/i, '🍅'],
+    [/berr/i, '🫐'], [/nut|pecan|almond/i, '🥜'], [/seed|sesame|flax|poppy/i, '🌱'], [/rosemary|herb|basil|thyme|oregano|dill/i, '🌿'],
+    [/pepper|chil/i, '🌶️'], [/vinegar|wine|beer/i, '🍶'], [/sugar/i, '🍬'], [/salt/i, '🧂'], [/flour|wheat|oat|bran|rye/i, '🌾']
+  ];
+  /**
+   * The emoji for a new ingredient row: its group's, or for a named ingredient the one its name
+   * calls for (a spoon when none does; nothing for a row with no name yet).
+   */
+  function ingredientEmoji(group, name) {
+    if (group !== 'other') return GROUP_EMOJI[group] || '';
+    var n = String(name || '').trim();
+    if (!n) return '';
+    for (var i = 0; i < NAMED_EMOJI.length; i++) if (NAMED_EMOJI[i][0].test(n)) return NAMED_EMOJI[i][1];
+    return '🥄';
+  }
 
   /**
    * A row as it is read today. The first version kept salt as a named "other" ingredient, and
@@ -209,9 +230,9 @@
   /** The shape the baking details are stored in. */
   /** Where dough can be proofed. Several can be used for one bake. */
   var PROOF_PLACES = [
-    { id: 'machine', label: 'Bread machine' },
-    { id: 'airfryer', label: 'Air fryer' },
-    { id: 'fridge', label: 'Fridge' }
+    { id: 'machine', label: 'Bread machine', emoji: '🤖' },
+    { id: 'airfryer', label: 'Air fryer', emoji: '♨️' },
+    { id: 'fridge', label: 'Fridge', emoji: '❄️' }
   ];
   var DEFAULT_PROOF = ['machine'];
   /** The proofing places, in a fixed order. Entries saved before proofing was logged were proofed in the machine. */
@@ -569,7 +590,7 @@
     prettyAmount: prettyAmount, parseAmount: parseAmount, amountLabel: amountLabel, unitLabel: unitLabel,
     UNITS: UNITS, GROUPS: GROUPS, GROUP_LABEL: GROUP_LABEL, DEFAULT_TYPES: DEFAULT_TYPES, DEFAULT_UNIT: DEFAULT_UNIT,
     DEFAULT_TYPE: DEFAULT_TYPE, PROOF_PLACES: PROOF_PLACES, proofLabels: proofLabels, newProof: newProof, ordinal: ordinal, countedRow: countedRow, STAPLES: STAPLES, STARTING: STARTING, upgradeIngredient: upgradeIngredient,
-    ingredientName: ingredientName, ingredientDetail: ingredientDetail, newIngredient: newIngredient,
+    ingredientName: ingredientName, ingredientDetail: ingredientDetail, ingredientEmoji: ingredientEmoji, newIngredient: newIngredient,
     cleanIngredient: cleanIngredient, isBlankIngredient: isBlankIngredient, changedLines: changedLines,
     emptyRecipe: emptyRecipe, isEmptyRecipe: isEmptyRecipe, cleanRecipe: cleanRecipe, cleanBake: cleanBake,
     recipeKey: recipeKey, nameKey: nameKey, planRecipeSave: planRecipeSave, roman: roman, tweakName: tweakName, ingredientSummary: ingredientSummary,

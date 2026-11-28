@@ -8,6 +8,8 @@
 
   // honey, toffee, butter, crust: the app's own golds and browns
   var GOLD = ['#E8A532', '#C27C3A', '#F8E9C4', '#E8A532', '#A35F1F'];
+  // flour: what is left in the air when something is taken away
+  var FLOUR = ['#E3D6C2', '#D8CAB4', '#F4EBDB', '#C9B79C'];
   var SPARK = '<svg viewBox="0 0 12 12"><path d="M6 0l1.4 4.6L12 6l-4.6 1.4L6 12l-1.4-4.6L0 6l4.6-1.4z" fill="currentColor"/></svg>';
 
   /** No celebrations at all. The flows under test set this, so nothing moves under them. */
@@ -20,6 +22,17 @@
 
   if (doc && quiet()) doc.documentElement.classList.add('quiet');
 
+  // Where the last tap landed: a page opens out of it, and a photo grows from it.
+  var tap = null;
+  if (doc && doc.addEventListener) {
+    doc.addEventListener('pointerdown', function (e) { tap = { x: e.clientX, y: e.clientY, at: Date.now() }; }, true);
+    doc.addEventListener('touchstart', function () {}, { passive: true });      // so an iPhone shows a press (:active)
+  }
+  /** Where the tap that just opened something landed, or null (nothing was tapped, or nothing should move). */
+  function origin() {
+    return tap && !still() && Date.now() - tap.at < 1000 ? { x: Math.round(tap.x), y: Math.round(tap.y) } : null;
+  }
+
   function later(fn, ms) { return root.setTimeout(fn, ms); }
   /** The middle of an element, if any of it is on screen. */
   function center(el) {
@@ -28,9 +41,10 @@
     if (!r.width || !r.height || r.bottom < 0 || r.top > root.innerHeight) return null;
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, r: r };
   }
+  /** Add a piece of decoration at a point (y left out: its own style says how high), for `life` ms. */
   function put(el, x, y, life) {
     el.style.left = x + 'px';
-    el.style.top = y + 'px';
+    if (y !== null) el.style.top = y + 'px';
     el.setAttribute('aria-hidden', 'true');
     doc.body.appendChild(el);
     later(function () { el.remove(); }, life);
@@ -39,7 +53,8 @@
 
   /**
    * A burst of four-point sparks from a point, flung outwards and fading.
-   * opts: colors, spread (how far, px), emojis (a few of the sparks are these instead)
+   * opts: colors, spread (how far, px), emojis (a few of the sparks are these instead),
+   *       dots (round specks instead of sparks)
    */
   function sparkle(x, y, n, opts) {
     if (still()) return;
@@ -48,7 +63,7 @@
     for (var i = 0; i < n; i++) {
       var s = doc.createElement('span'), a = Math.random() * Math.PI * 2, r = spread * (0.6 + Math.random() * 0.8);
       var emoji = emojis.length && i % 4 === 3 ? emojis[Math.floor(i / 4) % emojis.length] : '';
-      s.className = 'spark' + (emoji ? ' em' : '');
+      s.className = 'spark' + (emoji ? ' em' : opts.dots ? ' dot' : '');
       s.style.setProperty('--dx', Math.cos(a) * r + 'px');
       s.style.setProperty('--dy', Math.sin(a) * r + 'px');
       s.style.setProperty('--rot', (Math.random() * 180 - 90) + 'deg');
@@ -58,7 +73,7 @@
         s.style.width = s.style.height = size + 'px';
         s.style.margin = (-size / 2) + 'px 0 0 ' + (-size / 2) + 'px';
         s.style.color = colors[i % colors.length];
-        s.innerHTML = SPARK;
+        if (!opts.dots) s.innerHTML = SPARK;
       }
       put(s, x, y, 900);
     }
@@ -78,6 +93,42 @@
     e.className = 'floaty';
     e.textContent = emoji;
     put(e, x, y, 1300);
+  }
+  /**
+   * A small emoji that pops out of what was tapped and drifts up.
+   * at: where in the element it starts, as [fraction across, fraction down] (the top middle unless given)
+   * o: up (how far it rises, px), dx (how far it drifts sideways, px)
+   */
+  function puff(el, emoji, at, o) {
+    if (still() || !emoji) return;
+    var c = center(el);
+    if (!c) return;
+    var e = doc.createElement('span');
+    e.className = 'puff';
+    e.textContent = emoji;
+    o = o || {};
+    e.style.setProperty('--dx', (o.dx === undefined ? Math.random() * 24 - 12 : o.dx) + 'px');
+    e.style.setProperty('--rot', (Math.random() * 30 - 15) + 'deg');
+    if (o.up) e.style.setProperty('--up', o.up + 'px');
+    at = at || [0.5, 0.1];
+    put(e, c.r.left + c.r.width * at[0], c.r.top + c.r.height * at[1], 1000);
+  }
+  /** Something taken away: a puff of flour where it was. */
+  function poof(el) {
+    sparkleAt(el, 9, { colors: FLOUR, spread: 30, dots: true });
+    buzz(5);
+  }
+  /** A ring that widens from a button as it is pressed. */
+  function ring(el) {
+    if (still()) return;
+    var c = center(el);
+    if (!c) return;
+    var r = doc.createElement('span');
+    r.className = 'ringfx';
+    r.style.width = c.r.width + 'px';
+    r.style.height = c.r.height + 'px';
+    r.style.margin = (-c.r.height / 2) + 'px 0 0 ' + (-c.r.width / 2) + 'px';
+    put(r, c.x, c.y, 650);
   }
   /** Emoji falling the height of the screen, behind whatever is being celebrated. */
   function rain(emojis, n) {
@@ -118,15 +169,26 @@
   }
 
   // ---------- greeting what was just added ----------
+  var STEP = 270, FIRST_LOOK = 240, busyUntil = 0;
+  /** How much longer (ms) a greeting will be playing: what follows it waits its turn. */
+  function settling() { return Math.max(0, busyUntil - Date.now()); }
+  /** The page in front, not counting one on its way out; null when it is one of the tabs. */
+  function front() {
+    var screens = doc.querySelectorAll('.screen:not(.leaving)');
+    return screens[screens.length - 1] || null;
+  }
   /**
    * Find what was just added on screen (the piece marked data-fresh), bring it into view and
    * throw sparks from it. If it is not on this screen, the sparks come from its tab instead.
-   * kind: 'bread' | 'recipe'; opts: emoji (floats up from it), flag and more (join the sparks)
+   * kind: 'bread' | 'recipe'
+   * opts: emoji (floats up from it), flag and more (join the sparks), stages (the loaf is baked
+   *       on it first, in that many beats: 2 for a dough, 4 for a baked loaf)
    */
   function greet(kind, opts) {
     if (still()) return;
     opts = opts || {};
-    var tries = 0, extras = [opts.emoji, opts.flag].concat(opts.more || []).filter(Boolean);
+    var tries = 0, extras = [opts.emoji, opts.flag].concat(opts.more || []).filter(Boolean), stages = opts.stages || 0;
+    busyUntil = Date.now() + FIRST_LOOK + (stages ? stages * STEP + 160 : 0) + 650;
     function celebrate(x, y, n, spread) {
       sparkle(x, y, n, { spread: spread, emojis: extras });
       if (opts.emoji) float(x, y - 6, opts.emoji);
@@ -134,17 +196,24 @@
     }
     function look() {
       // only what is on the page in front counts: a tile under an open page cannot be seen
-      var screens = doc.querySelectorAll('.screen'), top = screens[screens.length - 1] || null;
+      var top = front();
       var list = Array.prototype.filter.call(doc.querySelectorAll('[data-fresh="' + kind + '"]'), function (el) {
-        return (el.closest('.screen') || null) === top;
+        var on = el.closest('.screen');
+        return on ? on === top : !top;
       });
       var el = list[list.length - 1];
       if (el) {
         var r = el.getBoundingClientRect(), seen = r.top >= 60 && r.bottom <= root.innerHeight - 90;
-        var go = function () { var c = center(el); if (c) celebrate(c.x, c.y, 14, 70); };
+        var go = function () {
+          var c = center(el);
+          if (!c) return;
+          if (stages) lapse(c.x, c.y, stages, function () { celebrate(c.x, c.y, 14, 70); });
+          else celebrate(c.x, c.y, 14, 70);
+        };
         if (seen || !el.scrollIntoView) go();
         else {
           try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { el.scrollIntoView(); }
+          busyUntil += 420;
           later(go, 420);
         }
         return;
@@ -153,10 +222,11 @@
       // not on this page: its tab catches it, or failing that the middle of the screen
       var tab = top ? null : doc.querySelector('.tabbar .tab[data-tab="' + (kind === 'recipe' ? 'recipes' : 'gallery') + '"] .icon');
       var c = center(tab);
+      busyUntil = Date.now() + 650;
       if (c) { celebrate(c.x, c.y, 10, 44); replay(tab, 'hop'); }
       else celebrate(root.innerWidth / 2, root.innerHeight * 0.42, 14, 80);
     }
-    later(look, 150);
+    later(look, FIRST_LOOK);
   }
 
   // ---------- a bake's photos: the loaf grows with each one ----------
@@ -201,6 +271,41 @@
     buzz(8);
   }
 
+  /**
+   * The loaf going from dough to as far as it got (stage `upTo`) in a few quick beats, where a new
+   * entry has just landed; `done` is called as the last one settles.
+   */
+  function lapse(x, y, upTo, done) {
+    var s = doc.createElement('span'), i = 0;
+    function next() {
+      i++;
+      s.className = 'stagefx lapse s' + i;
+      s.innerHTML = art(i);
+      buzz(4);
+      if (i < upTo) later(next, STEP);
+      else later(function () { s.classList.add('off'); done(); }, STEP + 160);
+    }
+    put(s, x, y, upTo * STEP + 700);
+    next();
+  }
+
+  /** A bread's stars, tapped on its page: the filled ones blink in turn and a few sparks fly. */
+  function twinkle(box) {
+    if (still() || !box) return;
+    var n = 0;
+    Array.prototype.forEach.call(box.querySelectorAll('.star'), function (star) {
+      var fill = star.querySelector('.fill');
+      if (!fill || !parseFloat(fill.style.width)) return;
+      later(function () { replay(star, 'twinkle'); }, n++ * 45);
+    });
+    if (n) sparkleAt(box, Math.min(14, 4 + n), { spread: 70 });
+    buzz(6);
+  }
+  /** A recipe has been read from a picture: sparks at the top of the page it opens in. */
+  function read() {
+    later(function () { sparkle(root.innerWidth / 2, 132, 16, { spread: 96, emojis: ['📖', '✨'] }); buzz(10); }, 300);
+  }
+
   /** Five stars for crust, crumb and taste alike: the whole rating throws stars. */
   function perfect(el) {
     sparkleAt(el, 30, { spread: 120, emojis: ['⭐', '🌟'] });
@@ -221,11 +326,26 @@
 
   // ---------- achievements ----------
   var showing = null;
+  /** Where achievements are kept: the Stats tab's icon, while the tabs can be seen. */
+  function home() {
+    if (still() || doc.querySelector('.screen:not(.leaving), .dim, .busy, .viewer')) return null;
+    return doc.querySelector('.tabbar .tab[data-tab="stats"] .icon');
+  }
+  /** The card leaves: into the Stats tab when that is in sight (it hops as it catches it), else it fades. */
   function dismiss(card) {
     if (!card || card.gone) return;
     card.gone = true;
-    card.classList.add('out');
-    later(function () { card.remove(); if (showing === card) showing = null; }, 340);
+    var tab = home(), from = center(card), to = center(tab);
+    function gone() { card.remove(); if (showing === card) showing = null; }
+    if (from && to) {
+      card.style.setProperty('--tx', (to.x - from.x) + 'px');
+      card.style.setProperty('--ty', (to.y - from.y) + 'px');
+      card.classList.add('fly');
+      later(function () { gone(); replay(tab, 'hop'); sparkle(to.x, to.y, 8, { spread: 34 }); buzz(8); }, 430);
+    } else {
+      card.classList.add('out');
+      later(gone, 340);
+    }
   }
   function line(a) {
     var row = doc.createElement('div'), e = doc.createElement('span'), t = doc.createElement('span'), b = doc.createElement('b'), g = doc.createElement('i');
@@ -274,8 +394,35 @@
     buzz(6);
   }
 
+  /** The app has just opened: what its name is after pops out of the end of it. */
+  function hello(el) {
+    later(function () { puff(el, '🍞', [1.05, 0.62], { up: 20, dx: 10 }); }, 700);
+  }
+  /**
+   * A pastry looks over the tab bar for a moment, then ducks back down. Only while the tabs are
+   * all there is to see; returns whether it showed. It is the one piece of decoration that takes
+   * a tap, because a tap on it is meant for it: caught, it bursts and a few more fall.
+   */
+  function peek(emoji) {
+    if (still() || !emoji || !doc.querySelector('.tabbar')) return false;
+    if (doc.querySelector('.screen, .dim, .busy, .viewer, .unlock')) return false;
+    var e = doc.createElement('span');
+    e.className = 'peek';
+    e.textContent = emoji;
+    e.addEventListener('click', function () {
+      var c = center(e);
+      e.remove();
+      if (c) sparkle(c.x, c.y - 10, 16, { spread: 64, emojis: [emoji] });
+      rain([emoji], 9);
+      buzz([8, 30, 8]);
+    });
+    put(e, Math.round(root.innerWidth * (0.12 + Math.random() * 0.5)), null, 3600);
+    return true;
+  }
+
   LGT.fx = {
-    quiet: quiet, calm: calm, still: still, sparkle: sparkle, sparkleAt: sparkleAt, float: float, rain: rain, replay: replay, buzz: buzz, art: art,
-    breadEmoji: breadEmoji, greet: greet, stage: stage, star: star, perfect: perfect, gift: gift, unlock: unlock, mark: mark
+    quiet: quiet, calm: calm, still: still, origin: origin, sparkle: sparkle, sparkleAt: sparkleAt, float: float, puff: puff, poof: poof,
+    ring: ring, rain: rain, replay: replay, buzz: buzz, art: art, breadEmoji: breadEmoji, greet: greet, settling: settling, stage: stage,
+    twinkle: twinkle, read: read, star: star, perfect: perfect, gift: gift, unlock: unlock, mark: mark, hello: hello, peek: peek
   };
 })(typeof window !== 'undefined' ? window : globalThis);
