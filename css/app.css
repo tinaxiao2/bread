@@ -794,6 +794,7 @@ img.ph.in { opacity: 1; }
 .check .box .icon { width: 18px; height: 18px; stroke-width: 3; }
 .check.on { color: var(--ink); border-color: var(--crust); }
 .check.on .box { background: var(--crust); border-color: var(--crust); color: #fff; animation: chipPop .3s var(--spring); }
+.check:focus-within { outline: none; }                    /* a tap needs no ring: the tick shows it */
 .check:has(input:focus-visible) { outline: 2px solid var(--crust); outline-offset: 2px; }
 /* the + button's two choices spring up above it, and the + turns into a × */
 .fabwrap { z-index: 22; }

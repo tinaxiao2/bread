@@ -50,6 +50,7 @@ runtime.
 - `js/fx.js` – celebrations: sparks, the achievement card, the little loaf for a bake's photos,
   where a page opens from, and the small things that pop out of a tap
 - `js/ui.js`, `js/fields.js`, `js/screens.js`, `js/app.js` – the interface
+- `js/progress.js` – the "Your progress" graphs on Stats
 - `js/vendor/htm-preact.js` – Preact + htm, vendored
 - `dev/` – local stand-in for the artifact runtime, and a dev server. Never published.
 - `tests/` – unit tests and end-to-end flows
@@ -64,13 +65,18 @@ Two collections and three documents in the artifact database:
   `crumb`, `taste`, 0–5 in half steps, 0 = not rated), `notes` (one per rating), `comments`,
   `gifted` (true when the bread or dough was given away),
   `splitFrom` (id of the entry it was split from, or null), `createdAt`, `updatedAt`
-- `recipes/{id}`: `name`, `ingredients[]` (`group`, `type`, `amount`, `unit`, `note`),
-  `bake` (`programs[]`, `size`, `crust`, `minutes`, `added`, `reason`, `proof[]` (places:
-  `machine`, `airfryer`, `fridge`), `proofMinutes`, `extraProofs[]` (`{proof[], minutes}` for each proof after the first), `ovenTemp`, `ovenMinutes`), `method`, `source`, `link`, `parent` (the label it is filed
+- `recipes/{id}`: `name`, `ingredients[]` (`group`, `type`, `amount`, `unit`, `note`, and `part`
+  on the rows of a part made ahead: `tangzhong`; groups: `flour`, `water`, `dairy`, `yeast`,
+  `salt`, `sugar`, `egg`, `other`),
+  `bake` (`programs[]`, `size`, `crust`, `minutes`, `added`, `reason`, and the proofs, one per
+  place in the order they happened: the first is `proof[]` (its one place: `machine`, `airfryer`
+  or `fridge`), `proofMinutes` and `proofOvernight`; each one after it is an entry of
+  `extraProofs[]` (`{proof: [place], minutes, overnight}`); then `ovenTemp`, `ovenMinutes`), `method`, `source`, `link`, `parent` (the label it is filed
   under, or ''), `flag` (ISO country code, or ''), `line` (id of the recipe's first tweak), `tweak` (its number in
   the recipe, 1 for the first), `originals[]` (asset ids of imported images), `basedOn`, `createdAt`, `updatedAt`
-- `meta/labels`: `flags` — each label's own country flag, and `covers` — the photo (`{full, thumb}`)
-  she chose to stand for a label, both keyed by the label lower-cased.
+- `meta/labels`: `flags` — each label's own country flag, `covers` — the photo (`{full, thumb}`)
+  she chose to stand for a label, and `defaults` — the ingredient rows a label's recipes start
+  from; all keyed by the label lower-cased.
 - `meta/achievements`: `seen` — the achievements already celebrated (id → the day), so each card
   shows once. Whether one is earned is never stored: it is worked out from the log.
 - `meta/order`: `toTry` — the owner's ranking of recipes to try, as group keys (`label:<label>` or
@@ -81,7 +87,12 @@ salt as an `other` ingredient named Salt, no `proof` (read as the bread machine)
 `photo` instead of `photos`. `LGT.util.cleanBake`, `cleanIngredient` and `photosOf` read both
 shapes, so nothing is migrated. Always go through them. `util.regroup` (inside both) also reads
 names the way the owner calls them: sugar, brown sugar, honey and molasses named as `other` are
-the Sugar row; bread machine yeast is Instant; canola oil is Oil. Recipes saved before `line` existed are
+the Sugar row; an `other` named Egg or Egg wash is the Egg row; bread machine yeast is Instant;
+canola oil is Oil; ground cinnamon is Cinnamon; hot (warm, cold…) water named as `other` is the
+Water row of that kind; powdered skim milk and other dry milks are Milk powder, a kind of dairy.
+Cards and summaries show rows read this way (`util.upgradeIngredient`), so a rename needs no
+rewrite of what is stored. A proof saved with several places (before each place was its own
+proof) is read as a proof per place, the first keeping the time (`util.proofSteps`). Recipes saved before `line` existed are
 read as one recipe per name, numbered in the order they were made (`store.lines`); saving one
 writes its `line` and `tweak`.
 
@@ -116,8 +127,8 @@ These are decisions the owner made. Keep them.
   shows "N recipes" like the rating: icon and text, no background.
 - **Recipe page**: at the top, a carousel of every photo of every bake under the label (newest
   bake first; dots, or "3 / 14" past 10 photos); the label as the heading, with a pencil to rename
-  it and pick its cover from its photos ("Edit parent": every recipe under it, its flag, cover and
-  To try place follow, `store.renameLabel`); arrow buttons step between its recipes (newest
+  it, pick its cover from its photos and set its default ingredients ("Edit parent": every recipe
+  under it, its flag, cover, defaults and To try place follow, `store.renameLabel`); arrow buttons step between its recipes (newest
   recipe first; it opens on the one baked last); below, that recipe's tweaks I, II, III, with the
   ingredient lines that differ from I highlighted.
 - **Flags**: a recipe can carry a country flag, picked beside the Name field. It is kept the
@@ -143,6 +154,12 @@ These are decisions the owner made. Keep them.
   Ties: Most baked goes to the better rated, then the most recent with a photo, then those with
   none. Rating puts ties and the unrated in order of most baked, then the most recent with a
   photo, then those with none.
+- **The + button opens two choices: Recipe and Bake.** Recipe is a new recipe (From photo at the
+  top, when the reader is available). At the end of a new recipe, and of one being checked after
+  reading, is the tick box **Add bake**: ticked, saving the recipe opens the bread form on it
+  straight away. Bake is a bake of a recipe already saved: the bread form opens on the list of
+  recipes; tapped away, it is a blank bread (with nothing saved yet it opens blank). Add recipe
+  on the Recipes tab is unchanged.
 - **From photo on New bread saves a recipe, not a bread**: it opens Check recipe on top of the
   bread form; saving closes both and the recipe goes to To try. Cancel returns to the bread form.
 - **Sources from Reddit are just "Reddit"** (`util.cleanSource`, applied on save, when
@@ -156,21 +173,46 @@ These are decisions the owner made. Keep them.
 - **Programs can be combined** (for example Dough then Bake). The program marked `manual`
   in `data/machine.js` (Bake) has its time typed in as "added time", so the added time and
   its reason only exist, and only show, when that program is chosen.
-- **A blank recipe starts with** flour (AP), water (Room temp), yeast (active dry) and salt, every
+- **A blank recipe starts with** flour (AP), water (Room temp), yeast (Instant) and salt, every
   measurement in grams. New rows always start in grams, except eggs: an egg row starts at 1
   with no unit. Salt has its own row. Water has a kind: Room temp, Lukewarm, Warm or Hot; Room temp
   water reads as just "Water" on cards (`util.ingredientName`).
-  Yeast: Active dry or Instant (bread machine yeast is Instant). Dairy and Sugar (Sugar,
-  Brown sugar, Honey, Molasses) are rows added on demand, several allowed. The chips offer
-  Flour, Dairy, Sugar, then every named ingredient the owner has used before.
+  Yeast: Instant (the default) or Active dry (bread machine yeast is Instant). Dairy, Sugar (Sugar,
+  Brown sugar, Honey, Molasses) and **Egg** (Egg, or Egg wash) are rows added on demand, several
+  allowed. A second Dairy row after Milk starts as Butter (`util.nextType`). The chips offer
+  Flour, Dairy, Sugar, Egg, Tangzhong, then every named ingredient the owner has used before,
+  except the ones she does not want offered (`util.UNOFFERED`: Gluten; a recipe may still list it).
+- **Tangzhong** is a function, not an ingredient: its chip adds a block of two rows, Bread flour
+  20 g and Milk 100 g (`util.PARTS`), each marked `part: 'tangzhong'`. The amounts are a starting
+  point, shown in gray until changed (`_hint`), and are saved as they stand. One tangzhong to a
+  recipe. On a card its rows come first under the heading Tangzhong; in a one-line summary it is
+  the single word. Its flour counts as flour used. (Recipes from before that list "Tangzhong" as
+  one named ingredient are left as they are.)
 - Rows that were only offered (`_auto`) and left without an amount are not saved.
-- **Proofing** records where (bread machine by default; several places allowed) and for how
-  long. A different place is a different tweak. A proof in the machine starts at 65 min
-  (`machine.proofMinutes`) when the machine is chosen as a place, or when Dough is chosen while
-  it is. The owner's rule: Dough's 1 h 30 is 25 min of kneading plus a 65 min rise, and the
-  rise is logged as the proof, so Dough's time is always 25 min (`kneading`); with a machine
-  proof the two add up to 1 h 30, and Stats never counts the rise twice. Times she typed are kept. The + under it adds another proof
-  ("2nd proof"), each with its own places and time, starting in the machine at 65 min.
+- **A parent has default ingredients** (Edit parent, "Set default ingredients"): rows with their
+  kinds and amounts, each taken away with a − at its left, added with the + chips
+  (`store.setLabelDefaults`, kept in `meta/labels`). Choosing that parent in the Parent dropdown
+  fills the form with them, gray until changed, but only while nothing has been entered
+  (`util.untouched`): amounts she typed are never replaced. A renamed parent keeps them.
+- **Proofing** records where and for how long, a row per place: tapping a place (Bread machine,
+  Air fryer, Fridge) adds a proof there after the others, with its own time; tapping it again
+  takes its row away (`util.toggleProof`). There is no separate "2nd proof" control: the second
+  place tapped is the second proof. A different place is a different tweak. Each starts at its
+  usual time (`util.proofDefault`): the machine 65 min (`machine.proofMinutes`), the air fryer
+  1 h, the fridge **Overnight**. A new form has the machine with no time; it gets its 65 min
+  when Dough is chosen. The owner's rule: Dough's 1 h 30 is 25 min of kneading plus a 65 min
+  rise, and the rise is logged as the proof, so Dough's time is always 25 min (`kneading`); with
+  a machine proof the two add up to 1 h 30, and Stats never counts the rise twice. Times she set
+  are kept.
+  - The time is set on a **wheel** (her "rolodex"): every 5 minutes to 3 hours, wider steps to
+    12 hours, then Overnight (`util.proofTimes`; a time saved off those steps is offered too).
+    The row shows the time with the ones either side of it, like the edge of the wheel; tapping
+    it opens the wheel in a sheet. It is not left open in the form on purpose: the form scrolls
+    the same way, and a wheel under the thumb would be turned by accident, which would change
+    the tweak. The same choices are a plain list for a screen reader (and the tests).
+  - Overnight is stored as `overnight`, with no minutes. Where time is added up (Time spent, the
+    hours achievements) it counts as 8 hours (`util.OVERNIGHT_MINUTES`). **Claude chose 8: ask
+    before changing it**, since it moves her totals.
 - **Ratings** go in half stars: the left half of a star picks the half.
 - **Date** field is narrow with the date centered, and the "–" button beside it.
 - Dropdowns in ingredient rows use slightly smaller text (14.5px); the viewport has
@@ -203,9 +245,21 @@ These are decisions the owner made. Keep them.
   brown text, remembered on the device): Most recipes (the default; ties by country name), Most recent
   bake, Most baked (loaves), Rating (best bake, unrated last), A to Z. Loaves and the favorite count baked (dated) entries; flour and time
   count every entry. Flour in cups or spoons is converted at about 120 g a
-  cup, and flour is shown in pounds (`util.fmtWeight`). Time is machine programs + Bake's added time + proofing + oven. A split copy's dough
+  cup, and flour is shown in pounds (`util.fmtWeight`). Time is machine programs + Bake's added time + proofing (a night counts as 8 hours) + oven. A split copy's dough
   (flour, machine time, proofing) is counted once, with the entry it came from. The favorite
   is the label (or recipe with no label) with the most entries.
+- **Your progress** (📈, on Stats after the four number tiles; full width, two tiles tall): graphs
+  of the log over time, one at a time, chosen with emoji tabs: 🍞 loaves so far, ⭐ each bake's
+  rating, 🌾 flour so far, 📖 recipes baked so far, 🌍 countries so far (`store.progress`,
+  `js/progress.js`; only the graphs with something to show). The counts climb like stairs, a
+  step at each bake; on Countries a flag stands where each was first baked. Touching or dragging
+  across the plot finds the nearest bake (arrow keys step along); the row under the plot names
+  it, with its value and day, and opens it: the bake, or for Recipes and Countries the recipe of
+  that first bake. It starts on the latest. The emoji of what was baked rides the line.
+  - Chart rules followed here (keep them): one series per graph on one scale from zero, so no
+    legend and never two scales; the line in toffee (checked for contrast on the card), words and
+    numbers in the text colours; solid hairline grid, a few round steps, no number on every
+    point; the points are also a table for a screen reader.
 - **Achievements** are worked out from the log every time (`achievements.evaluate` from
   `store.achievementFacts`, counted the way Stats counts): each has an emoji, a name, what earns
   it, how far along she is, and the day it was earned. **The names are the owner's own.** The
