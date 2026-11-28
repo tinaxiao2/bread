@@ -33,7 +33,7 @@ test('a reading is tidied before it reaches the form', () => {
     { group: 'water', type: '', amount: '1/2', unit: 'cup', note: '', unsure: true },
     { group: 'flour', type: 'Bread', amount: '2 7/8', unit: 'cup', note: '', unsure: true },
     { group: 'other', type: 'Gluten', amount: '1', unit: 'tbsp', note: '', unsure: false },
-    { group: 'other', type: 'Egg', amount: '1', unit: '', note: '', unsure: false },
+    { group: 'egg', type: 'Egg', amount: '1', unit: '', note: '', unsure: false },
     { group: 'other', type: 'Butter', amount: '1 stick', unit: '', note: 'softened', unsure: false },
     { group: 'yeast', type: 'Instant', amount: '1 3/4', unit: 'tsp', note: 'or 2 1/4 tsp active dry yeast', unsure: false }
   ]);
@@ -117,4 +117,21 @@ test('large images are sent with enlarged parts, small ones as they are', () => 
   for (const t of importer.tiles(img(3024, 4032), 4)) {
     assert.ok(t.x >= 0 && t.y >= 0 && t.x + t.w <= 3024 + 1e-6 && t.y + t.h <= 4032 + 1e-6, 'parts stay inside the image');
   }
+});
+
+test('eggs and a tangzhong come through as the form keeps them', () => {
+  const r = importer.normalize({ name: 'Milk bread', variants: [{ ingredients: [
+    { group: 'flour', type: 'Bread', amount: '20', unit: 'g', part: 'Tangzhong' },
+    { group: 'dairy', type: 'Milk', amount: '100', unit: 'g', part: 'tangzhong' },
+    { group: 'flour', type: 'Bread', amount: '300', unit: 'g', part: '' },
+    { group: 'egg', type: 'Egg', amount: '1', unit: '' },
+    { group: 'other', type: 'egg wash', amount: '1', unit: '' },
+    { group: 'dairy', type: 'Nonfat dry milk', amount: '15', unit: 'g', part: 'filling' }
+  ] }] }, machine);
+  assert.deepEqual(r.variants[0].ingredients.map((i) => [i.group, i.type, i.part || '']), [
+    ['flour', 'Bread', 'tangzhong'], ['dairy', 'Milk', 'tangzhong'], ['flour', 'Bread', ''], ['egg', 'Egg', ''], ['egg', 'Egg wash', ''], ['dairy', 'Milk powder', '']
+  ]);
+  assert.ok(!('part' in r.variants[0].ingredients[2]), 'only a part\'s rows carry one');
+  assert.match(importer.prompt(machine, false), /"egg"/);
+  assert.match(importer.prompt(machine, false), /tangzhong/);
 });

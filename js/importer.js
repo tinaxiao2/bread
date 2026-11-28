@@ -22,8 +22,9 @@
       '  { "label": string,        // e.g. "1 1/2-pound loaf". "" when there is only one list.',
       '    "size": "1" | "1.5" | "2" | "",   // loaf size in pounds, if stated',
       '    "ingredients": [',
-      '     { "group": "flour" | "water" | "dairy" | "yeast" | "salt" | "sugar" | "other",',
-      '       "type": string,      // flour: "Bread", "AP", "Whole wheat". water: "Room temp", "Lukewarm", "Warm" or "Hot" if stated, else "". dairy: "Milk", "Butter". yeast: the kind if stated. salt: "". sugar: "Sugar", "Brown sugar", "Honey", "Molasses". other: the ingredient name, e.g. "Egg", "Olive oil".',
+      '     { "group": "flour" | "water" | "dairy" | "yeast" | "salt" | "sugar" | "egg" | "other",',
+      '       "type": string,      // flour: "Bread", "AP", "Whole wheat". water: "Room temp", "Lukewarm", "Warm" or "Hot" if stated, else "". dairy: "Milk", "Butter", "Milk powder". yeast: the kind if stated. salt: "". sugar: "Sugar", "Brown sugar", "Honey", "Molasses". egg: "Egg", or "Egg wash" for egg brushed on top. other: the ingredient name, e.g. "Olive oil".',
+      '       "part": "tangzhong" | "",   // "tangzhong" for the flour and liquid of a tangzhong (a cooked flour paste, also called water roux) made first; "" for everything else',
       '       "amount": string,    // exactly as written, with fractions as "1/2" or "2 7/8". "" if none.',
       '       "unit": "cup" | "tbsp" | "tsp" | "g" | "ml" | "oz" | "lb" | "",   // "" for counts such as 1 egg',
       '       "note": string,      // preparation or an alternative, e.g. "softened", "or 2 1/4 tsp bread machine yeast". "" if none.',
@@ -69,12 +70,14 @@
     var rawUnit = str(i.unit).toLowerCase().replace(/\.$/, '');
     var unit = UNIT[rawUnit] || '';
     if (rawUnit && !unit) amount = str(amount + ' ' + rawUnit);
-    var g = U.upgradeIngredient({ group: i.group, type: str(i.type) });
-    return {
+    var g = U.upgradeIngredient({ group: i.group, type: str(i.type) }), part = U.cleanPart(str(i.part).toLowerCase());
+    var out = {
       group: g.group,
       type: g.type, amount: amount, unit: unit, note: str(i.note),
       unsure: !!i.unsure || shaky(amount)
     };
+    if (part) out.part = part;                              // a tangzhong's rows keep their mark
+    return out;
   }
 
   /** Validate and tidy Claude's answer. Throws { code: 'empty' } when there is no recipe in it. */

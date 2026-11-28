@@ -1,4 +1,5 @@
-/* The app shell: three tabs, the add button, and a stack of pages opened on top. */
+/* The app shell: three tabs, the add button with its two choices (a recipe, or a bake of one
+   already saved), and a stack of pages opened on top. */
 (function (root) {
   var LGT = root.LGT = root.LGT || {};
   var H = root.htmPreact, html = H.html, useState = H.useState, useEffect = H.useEffect, useRef = H.useRef;
@@ -35,6 +36,7 @@
     var gs = useState('baked'), seg = gs[0], setSeg = gs[1];
     var as = useState(null), adding = as[0], setAdding = as[1];      // null | 'sheet' | { files }
     var cs = useState(false), canImport = cs[0], setCanImport = cs[1];
+    var ms = useState(false), menu = ms[0], setMenu = ms[1];        // the + button's two choices are showing
     var stackRef = useRef(stack), mainRef = useRef(null);
     stackRef.current = stack;
     function put(list) { stackRef.current = list; setStack(list); }
@@ -52,7 +54,13 @@
       LGT.importer.limits().then(function (l) { setCanImport(!!l); });
       return function () { root.removeEventListener('hashchange', onHash); };
     }, []);
-    useEffect(function () { if (mainRef.current) mainRef.current.scrollTop = 0; }, [tab]);
+    useEffect(function () { if (mainRef.current) mainRef.current.scrollTop = 0; setMenu(false); }, [tab]);
+    useEffect(function () {
+      if (!menu) return undefined;
+      function onKey(e) { if (e.key === 'Escape') setMenu(false); }
+      root.addEventListener('keydown', onKey);
+      return function () { root.removeEventListener('keydown', onKey); };
+    }, [menu]);
 
     // Achievements earned since they were last celebrated: the card springs up once for them.
     // The first time ever, that is everything earned so far. A bread's own greeting goes first.
@@ -118,11 +126,11 @@
       if (s.kind === 'recipe') return html`<${S.RecipePage} key=${s.key} k=${s.key} at=${s.at} leaving=${s.leaving} id=${s.id} nav=${nav}/>`;
       if (s.kind === 'breadForm') {
         return html`<${S.BreadForm} key=${s.key} k=${s.key} at=${s.at} leaving=${s.leaving} breadId=${s.breadId} splitFromId=${s.splitFromId}
-          fromRecipeId=${s.fromRecipeId} canImport=${canImport} nav=${nav}/>`;
+          fromRecipeId=${s.fromRecipeId} pick=${s.pick} canImport=${canImport} nav=${nav}/>`;
       }
       if (s.kind === 'recipeForm') {
         return html`<${S.RecipeForm} key=${s.key} k=${s.key} at=${s.at} leaving=${s.leaving} recipeId=${s.recipeId} reading=${s.reading}
-          originals=${s.originals} closes=${s.closes} nav=${nav}/>`;
+          originals=${s.originals} closes=${s.closes} canImport=${canImport} nav=${nav}/>`;
       }
       return null;
     }
@@ -144,10 +152,17 @@
           ? html`<${S.Recipes} state=${st} nav=${nav} seg=${seg} onSeg=${setSeg} onAdd=${function () { setAdding('sheet'); }}/>`
           : html`<${S.Gallery} state=${st} nav=${nav}/>`}
       </div>
-      <div class="fabwrap"><div class="wrap">
-        <button type="button" class="fab" aria-label="Add bread" onClick=${function (e) {
-          LGT.fx.ring(e.currentTarget);
-          nav.push({ kind: 'breadForm' });
+      ${menu ? html`<div class="fabscrim" onClick=${function () { setMenu(false); }}></div>` : null}
+      <div class=${'fabwrap' + (menu ? ' open' : '')}><div class="wrap">
+        ${menu ? html`<div class="fabmenu" role="menu">
+          <button type="button" role="menuitem" onClick=${function () { setMenu(false); nav.push({ kind: 'recipeForm' }); }}>
+            <${Icon} name="recipes"/>Recipe</button>
+          <button type="button" role="menuitem" onClick=${function () { setMenu(false); nav.push({ kind: 'breadForm', pick: true }); }}>
+            <${Icon} name="loaf"/>Bake</button>
+        </div>` : null}
+        <button type="button" class="fab" aria-label="Add" aria-haspopup="menu" aria-expanded=${menu} onClick=${function (e) {
+          if (!menu) LGT.fx.ring(e.currentTarget);
+          setMenu(!menu);
         }}><${Icon} name="plus"/></button>
       </div></div>
       <nav class="tabbar"><div class="wrap">

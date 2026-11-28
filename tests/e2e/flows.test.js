@@ -59,6 +59,24 @@ const program = (page, n, name) => page.getByRole('button', { name: new RegExp('
 const chip = (page, name) => page.locator('.addrow').getByRole('button', { name, exact: true });
 const save = (page) => page.getByRole('button', { name: 'Save', exact: true }).last().click();
 const formGone = (page) => page.locator('.screen .bar').waitFor({ state: 'detached' });
+/**
+ * The + button, then Bake: the bread form. With recipes saved it opens on the list of them
+ * (Bake is for a recipe already there); tapped away here, the form is a blank bread.
+ */
+async function addBread(page) {
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Bake' }).click();
+  await page.locator('.screen .bar').last().waitFor();
+  const sheet = page.locator('.sheet');
+  // (with effects on, the page is still opening for a moment, so the tap is tried again)
+  for (let i = 0; i < 8 && await sheet.count(); i++) {
+    await page.mouse.click(195, 30);
+    await page.waitForTimeout(250);
+  }
+  await sheet.waitFor({ state: 'detached' });
+}
+/** The time of a proof in a place, by its label: the plain list behind the wheel. */
+const proofTime = (page, place) => page.getByLabel(place + ' time', { exact: true });
 
 /** Wait until an image has actually loaded. */
 async function loaded(locator) {
@@ -85,7 +103,7 @@ async function snap(page) {
 
 /** Log a bread on a fresh name, filling every part of the form. */
 async function logBread(page, o = {}) {
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await field(page, 'Name').fill(o.name || 'Milk bread');
   if (o.photo !== false) await field(page, 'Photo').setInputFiles(await picture(page, '#c98a3f'));
   await line(page, 'Flour').getByLabel('Amount').fill('400');
@@ -120,7 +138,7 @@ test('logs a bread with every field and shows it in the gallery', async (t) => {
 
   await tile.click();
   const text = await page.locator('.screen').innerText();
-  for (const want of ['Milk bread', 'Softest one yet.', 'AP flour', '400 g', 'Warm water', '300 g', 'Milk', '30 g', 'Active dry', '7 g',
+  for (const want of ['Milk bread', 'Softest one yet.', 'AP flour', '400 g', 'Warm water', '300 g', 'Milk', '30 g', 'Instant', '7 g',
     'Salt', '8 g', '1 · White', '12 · Bake', '1½ lb', '3 h 25 min', '+5 min', 'crust browning', 'Machine booklet, p. 14']) {
     assert.ok(text.includes(want), 'bread page shows "' + want + '"\n' + text);
   }
@@ -129,15 +147,15 @@ test('logs a bread with every field and shows it in the gallery', async (t) => {
 
 test('a new bread starts with flour, water, yeast and salt', async (t) => {
   const page = await open(t);
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   assert.deepEqual(await page.locator('.grow > b').allInnerTexts(), ['Flour', 'Water', 'Yeast', 'Salt'], 'no dairy row to begin with');
   for (const g of ['Flour', 'Water', 'Yeast', 'Salt']) assert.equal(await line(page, g).getByLabel('Unit').inputValue(), 'g', g + ' starts in grams');
   assert.equal(await line(page, 'Water').getByLabel('Type').inputValue(), 'Room temp');
   assert.deepEqual(await line(page, 'Water').getByLabel('Type').locator('option').allInnerTexts(), ['Type', 'Room temp', 'Lukewarm', 'Warm', 'Hot', 'Other…']);
-  assert.deepEqual(await line(page, 'Yeast').getByLabel('Type').locator('option').allInnerTexts(), ['Type', 'Active dry', 'Instant', 'Other…']);
+  assert.deepEqual(await line(page, 'Yeast').getByLabel('Type').locator('option').allInnerTexts(), ['Type', 'Instant', 'Active dry', 'Other…']);
   assert.equal(await line(page, 'Flour').getByLabel('Type').inputValue(), 'AP');
-  assert.equal(await line(page, 'Yeast').getByLabel('Type').inputValue(), 'Active dry');
-  assert.deepEqual(await page.locator('.addrow button').allInnerTexts(), ['Flour', 'Dairy', 'Sugar', 'Other']);
+  assert.equal(await line(page, 'Yeast').getByLabel('Type').inputValue(), 'Instant', 'yeast starts as instant');
+  assert.deepEqual(await page.locator('.addrow button').allInnerTexts(), ['Flour', 'Dairy', 'Sugar', 'Egg', 'Tangzhong', 'Other']);
 
   // sweeteners have their own row, like dairy, and more than one can be added
   await chip(page, 'Sugar').click();
@@ -159,7 +177,7 @@ test('a new bread starts with flour, water, yeast and salt', async (t) => {
 
 test('several programs can be chosen; Bake brings the added time', async (t) => {
   const page = await open(t);
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   assert.equal(await field(page, 'Added minutes').count(), 0, 'no added time to begin with');
   assert.equal(await field(page, 'Reason').count(), 0);
 
@@ -195,7 +213,7 @@ test('several programs can be chosen; Bake brings the added time', async (t) => 
 test('an entry with no bake recorded is marked Dough in the gallery', async (t) => {
   const page = await open(t);
   async function quick(name, fill) {
-    await page.getByRole('button', { name: 'Add bread' }).click();
+    await addBread(page);
     await field(page, 'Name').fill(name);
     if (fill) await fill();
     await save(page);
@@ -256,7 +274,7 @@ test('baking a recipe again lands on its tweak or adds the next, numbered I, II'
   await page.getByRole('button', { name: 'Back' }).click();
 
   // typing the same name is not enough to join it: that is a recipe of its own
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await field(page, 'Name').fill('Milk bread');
   await line(page, 'Flour').getByLabel('Amount').fill('400');
   await snap(page);
@@ -283,7 +301,7 @@ test('a label gathers recipes; arrows step between them', async (t) => {
 
   // filing two new recipes under a new label
   async function bread(name, parent) {
-    await page.getByRole('button', { name: 'Add bread' }).click();
+    await addBread(page);
     await field(page, 'Name').fill(name);
     if (parent) await parent();
     await line(page, 'Flour').getByLabel('Amount').fill('500');
@@ -358,7 +376,7 @@ test('a label gathers recipes; arrows step between them', async (t) => {
 
 test('half stars, proofing and several photos', async (t) => {
   const page = await open(t);
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await field(page, 'Name').fill('Overnight loaf');
 
   // several photos, added in two goes; one removed again
@@ -369,12 +387,17 @@ test('half stars, proofing and several photos', async (t) => {
   await page.locator('.photos .photo.has').nth(1).getByRole('button', { name: 'Remove photo' }).click();
   await count(page.locator('.photos .photo.has'), 2);
 
-  // proofing: the machine by default, more than one place allowed
+  // proofing: the machine by default; another place tapped is a row of its own, the fridge overnight
   const place = (n) => page.locator('.field', { hasText: 'Proofing' }).getByRole('button', { name: n, exact: true });
   assert.equal(await place('Bread machine').getAttribute('aria-pressed'), 'true');
   assert.equal(await place('Fridge').getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(await page.locator('.prow > b').allInnerTexts(), ['Bread machine']);
+  assert.equal(await proofTime(page, 'Bread machine').inputValue(), '', 'no time of its own until a dough program is chosen');
   await place('Fridge').click();
-  await field(page, 'Proof hours').fill('12');
+  assert.deepEqual(await page.locator('.prow > b').allInnerTexts(), ['Bread machine', 'Fridge']);
+  assert.equal(await proofTime(page, 'Fridge').inputValue(), 'overnight');
+  assert.equal(await page.locator('.prow', { hasText: 'Fridge' }).locator('.drumface .now').innerText(), 'Overnight');
+  await proofTime(page, 'Fridge').selectOption('720');
   await line(page, 'Flour').getByLabel('Amount').fill('500');
 
   // half stars: the left half of the fourth star is 3½
@@ -401,7 +424,7 @@ test('half stars, proofing and several photos', async (t) => {
   // editing keeps the photos; removing one deletes only that one
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await count(page.locator('.photos .photo.has'), 2);
-  assert.equal(await field(page, 'Proof hours').inputValue(), '12');
+  assert.equal(await proofTime(page, 'Fridge').inputValue(), '720');
   await page.locator('.photos .photo.has').first().getByRole('button', { name: 'Remove photo' }).click();
   await save(page);
   await page.getByRole('heading', { name: 'Edit bread' }).waitFor({ state: 'detached' });
@@ -445,7 +468,7 @@ test('photos are put in order by dragging; the + stays at the end', async (t) =>
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   }
 
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await field(page, 'Name').fill('Ordered loaf');
   await field(page, 'Photo').setInputFiles([await picture(page, '#e00000'), await picture(page, '#00d000'), await picture(page, '#0000e0')]);
   await settled('.photos .photo.has img', 3);
@@ -651,7 +674,7 @@ test('the Stats tab adds up flour, loaves, the favourite and time', async (t) =>
   await page.getByRole('button', { name: 'Back' }).click();
 
   // an undated entry adds its flour straight away, but is a loaf only once it has a date
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await page.getByRole('button', { name: 'Use recipe' }).click();
   await page.getByRole('dialog').getByRole('button', { name: /sandwich bread/ }).click();
   await page.getByRole('button', { name: 'No date' }).click();
@@ -672,7 +695,7 @@ test('the Stats tab adds up flour, loaves, the favourite and time', async (t) =>
 
 test('Split marks the copy, so its dough is not counted twice', async (t) => {
   const page = await open(t);
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await field(page, 'Name').fill('Two ways');
   await line(page, 'Flour').getByLabel('Amount').fill('500');
   await program(page, 8, 'Dough').click();
@@ -697,7 +720,7 @@ test('Split marks the copy, so its dough is not counted twice', async (t) => {
 test('a flag chosen for a recipe shows before its name everywhere', async (t) => {
   const page = await open(t);
   const FR = '\u{1F1EB}\u{1F1F7}', CN = '\u{1F1E8}\u{1F1F3}';
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await field(page, 'Flag').selectOption('FR');
   await field(page, 'Name').fill('baguette');
   await line(page, 'Flour').getByLabel('Amount').fill('500');
@@ -717,7 +740,7 @@ test('a flag chosen for a recipe shows before its name everywhere', async (t) =>
   await page.getByRole('button', { name: 'Back' }).click();
   assert.deepEqual(await page.locator('.gal .tile .fl').allInnerTexts(), [FR, FR]);
 
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await field(page, 'Name').fill('Mantou');
   assert.equal(await field(page, 'Flag').inputValue(), '');
   await field(page, 'Flag').selectOption('CN');
@@ -777,7 +800,7 @@ test('a flag chosen for a recipe shows before its name everywhere', async (t) =>
 test('an entry dated "–" is a plan; giving it a date makes it baked', async (t) => {
   const page = await open(t);
   // a bread with baking steps, dated "–"
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await field(page, 'Name').fill('Everyday white loaf');
   await line(page, 'Flour').getByLabel('Amount').fill('400');
   await program(page, 1, 'White').click();
@@ -897,36 +920,81 @@ test('ties in Most baked and Rating go to the better rated, the more baked, then
   assert.deepEqual(await names(), ['B', 'A', 'D', 'C', 'E', 'F', 'G']);
 });
 
-test('a second proof is added with +', async (t) => {
+test('each place proofed in is a row with its own time, set on a wheel', async (t) => {
   const page = await open(t);
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await field(page, 'Name').fill('Overnight rolls');
   await line(page, 'Flour').getByLabel('Amount').fill('500');
   await program(page, 8, 'Dough').click();
   assert.equal(await field(page, 'Hours').inputValue() + ':' + await field(page, 'Minutes').inputValue(), '0:25', 'kneading');
-  assert.equal(await field(page, 'Proof hours').inputValue() + ':' + await field(page, 'Proof minutes').inputValue(), '1:5', 'the rise in the machine');
-  // proofed in the fridge instead
-  await page.locator('.field', { has: page.locator('> .label', { hasText: /^Proofing$/ }) }).getByRole('button', { name: 'Fridge' }).click();
-  await page.locator('.field', { has: page.locator('> .label', { hasText: /^Proofing$/ }) }).getByRole('button', { name: 'Bread machine' }).click();
-  assert.equal(await field(page, 'Hours').inputValue() + ':' + await field(page, 'Minutes').inputValue(), '0:25');
-  assert.equal(await field(page, 'Proof minutes').inputValue(), '');
-  await field(page, 'Proof hours').fill('10');
+  assert.equal(await proofTime(page, 'Bread machine').inputValue(), '65', 'the rise in the machine');
+  const place = (n) => page.locator('.field', { has: page.locator('> .label', { hasText: /^Proofing$/ }) }).getByRole('button', { name: n, exact: true });
+  const rows = () => page.locator('.prow').evaluateAll((list) => list.map((r) => r.querySelector('b').textContent + ' ' + r.querySelector('.drumface .now').textContent));
 
-  await page.getByRole('button', { name: 'Add proof' }).click();
-  assert.equal(await field(page, 'Proof 2 minutes').inputValue(), '5');
-  await page.locator('.field', { has: page.locator('> .label', { hasText: /^2nd proof$/ }) }).getByRole('button', { name: 'Bread machine' }).click();
-  await page.locator('.field', { has: page.locator('> .label', { hasText: /^2nd proof$/ }) }).getByRole('button', { name: 'Air fryer' }).click();
-  await field(page, 'Proof 2 hours').fill('0');
-  await field(page, 'Proof 2 minutes').fill('45');
-  await page.getByRole('button', { name: 'Add proof' }).click();
-  await page.getByRole('button', { name: 'Remove 3rd proof' }).click();
-  await count(page.locator('.field > .label', { hasText: /^3rd proof$/ }), 0);
+  // another place tapped adds a row after it, at that place's usual time; there is no separate second proof
+  await place('Air fryer').click();
+  assert.deepEqual(await rows(), ['Bread machine 1 h 5 min', 'Air fryer 1 h']);
+  await place('Fridge').click();
+  assert.deepEqual(await rows(), ['Bread machine 1 h 5 min', 'Air fryer 1 h', 'Fridge Overnight']);
+  await count(page.getByRole('button', { name: 'Add proof' }), 0);
+  assert.equal(await field(page, 'Hours').inputValue() + ':' + await field(page, 'Minutes').inputValue(), '0:25');
+  // tapped again, a place goes with its row
+  await place('Bread machine').click();
+  assert.deepEqual(await rows(), ['Air fryer 1 h', 'Fridge Overnight']);
+
+  // the time opens a wheel: the choice resting in the middle is the one chosen
+  await page.locator('.prow', { hasText: 'Air fryer' }).locator('.drumface').click();
+  const sheet = page.locator('.sheet');
+  assert.equal(await sheet.locator('h2').innerText(), 'Air fryer');
+  const wheel = sheet.getByRole('listbox', { name: 'Air fryer time' });
+  assert.equal(await wheel.locator('.wopt.on').innerText(), '1 h');
+  assert.deepEqual([await wheel.locator('.wopt').first().innerText(), await wheel.locator('.wopt').last().innerText()], ['–', 'Overnight'], 'Overnight is on the wheel');
+  const row = await wheel.locator('.wopt').first().evaluate((el) => el.offsetHeight);
+  assert.equal(Math.round(await wheel.evaluate((el) => el.scrollTop) / row), 12, 'it opens on the time it has');
+  await wheel.evaluate((el, h) => { el.scrollTop = 9 * h; }, row);              // turned to the ninth step: 45 min
+  await page.locator('.prow', { hasText: 'Air fryer' }).locator('.drumface .now', { hasText: /^45 min$/ }).waitFor();
+  await wheel.getByRole('option', { name: '50 min', exact: true }).click();     // or a choice tapped
+  await page.locator('.prow', { hasText: 'Air fryer' }).locator('.drumface .now', { hasText: /^50 min$/ }).waitFor();
+  await sheet.getByRole('button', { name: 'Done' }).click();
+  await sheet.waitFor({ state: 'detached' });
+  assert.deepEqual(await rows(), ['Air fryer 50 min', 'Fridge Overnight']);
+
   await save(page);
   await formGone(page);
   await page.locator('.gal .tile').click();
   const card = await page.locator('.bake').innerText();
-  assert.match(card, /PROOFING\s+Fridge\s+10 h/i);
-  assert.match(card, /2ND PROOF\s+Air fryer\s+45 min/i);
+  assert.match(card, /PROOFING\s+Air fryer\s+50 min/i);
+  assert.match(card, /2ND PROOF\s+Fridge\s+Overnight/i);
+  // and it reads back the same
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  assert.deepEqual(await rows(), ['Air fryer 50 min', 'Fridge Overnight']);
+  assert.equal(await proofTime(page, 'Fridge').inputValue(), 'overnight');
+});
+
+test('proofs saved before read as a row per place', async (t) => {
+  const bake = (more) => Object.assign({ programs: [8], minutes: 25 }, more);
+  const r = (name, n, b) => ({ name, ingredients: [{ group: 'flour', type: 'AP', amount: '500', unit: 'g' }], bake: b, method: '', source: '', link: '', parent: '', flag: '',
+    originals: [], basedOn: null, line: 'r' + n, tweak: 1, createdAt: n, updatedAt: n });
+  const page = await open(t, { db: {
+    'recipes/r1': r('Baguette', 1, bake({ proof: ['machine', 'fridge'], proofMinutes: 60 })),
+    'recipes/r2': r('Mantou', 2, bake({ proof: ['airfryer'], proofMinutes: 60, extraProofs: [{ proof: ['airfryer'], minutes: 60 }, { proof: ['machine'], minutes: 15 }] })),
+    'breads/1': { name: 'Baguette', date: '2026-11-10', recipeId: 'r1', photos: [], photo: null, comments: '', notes: {}, ratings: {}, createdAt: 1, updatedAt: 1 },
+    'breads/2': { name: 'Mantou', date: '2026-11-11', recipeId: 'r2', photos: [], photo: null, comments: '', notes: {}, ratings: {}, createdAt: 2, updatedAt: 2 }
+  } });
+  await page.locator('.gal .tile', { hasText: 'Baguette' }).click();
+  assert.match(await page.locator('.bake').innerText(), /PROOFING\s+Bread machine\s+1 h\s+2ND PROOF\s+Fridge/i, 'one proof that listed two places: a proof each, the first keeping the time');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const rows = () => page.locator('.prow').evaluateAll((list) => list.map((x) => x.querySelector('b').textContent + ' ' + x.querySelector('.drumface .now').textContent));
+  assert.deepEqual(await rows(), ['Bread machine 1 h', 'Fridge –']);
+  // nothing was changed, so saving keeps it on the same tweak
+  await save(page);
+  await page.getByRole('heading', { name: 'Edit bread' }).waitFor({ state: 'detached' });
+  await count(page.locator('.rhead .pill'), 0);
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.locator('.gal .tile', { hasText: 'Mantou' }).click();
+  assert.match(await page.locator('.bake').innerText(), /PROOFING\s+Air fryer\s+1 h\s+2ND PROOF\s+Air fryer\s+1 h\s+3RD PROOF\s+Bread machine\s+15 min/i);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  assert.deepEqual(await rows(), ['Air fryer 1 h', 'Air fryer 1 h', 'Bread machine 15 min'], 'the same place twice stays as it was');
 });
 
 test('the country list shows five countries until it is opened', async (t) => {
@@ -1006,7 +1074,7 @@ test('achievements are listed on Stats: the earned with their day, the rest with
 
 test('a bread can be marked as gifted', async (t) => {
   const page = await open(t, { db: FEATS });
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await field(page, 'Name').fill('For the neighbours');
   const gift = page.getByRole('button', { name: 'Gifted', exact: true });
   assert.equal(await gift.getAttribute('aria-pressed'), 'false');
@@ -1054,7 +1122,7 @@ test('a bread can be marked as gifted', async (t) => {
 
 test('each photo keeps the stage it was taken at', async (t) => {
   const page = await open(t);
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await field(page, 'Name').fill('Stage by stage');
   const stages = () => page.locator('.photos .pstage span').allInnerTexts();
   await field(page, 'Photo').setInputFiles(await picture(page, '#d9c7a0'));
@@ -1148,7 +1216,7 @@ test('a new recipe is greeted where it lands; photos get the little loaf at each
   await page.locator('.spark').first().waitFor({ state: 'detached' });
 
   // photos, one at a time and then two together: kneading, proofing, shaped, baked
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await field(page, 'Name').fill('Stages');
   const stage = (n) => page.locator('.stagefx.s' + n);
   await field(page, 'Photo').setInputFiles(await picture(page, '#d9c7a0'));
@@ -1217,7 +1285,7 @@ test('with less motion asked for, nothing flies but the card still shows', async
   assert.equal(await card.evaluate((el) => getComputedStyle(el).opacity), '1');
   await card.click();
   await card.waitFor({ state: 'detached' });
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await field(page, 'Photo').setInputFiles(await picture(page, '#d9c7a0'));
   await page.locator('.photos .photo.has').waitFor();
   await page.getByRole('group', { name: 'Taste' }).getByRole('button', { name: '5 of 5' }).click();
@@ -1292,9 +1360,10 @@ test('the title arrives a word at a time; the tab bar\'s pill follows the tab; p
   await page.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: 'Back' }).click();
   await screen.waitFor({ state: 'detached' });
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page.locator('.ringfx').waitFor({ state: 'attached' });
   await page.locator('.ringfx').waitFor({ state: 'detached' });
+  await page.getByRole('menuitem', { name: 'Recipe' }).waitFor();
 });
 
 test('a new loaf is baked on its tile before the sparks; a dough only rises; a plan is not baked', async (t) => {
@@ -1302,7 +1371,7 @@ test('a new loaf is baked on its tile before the sparks; a dough only rises; a p
   await page.locator('.gal .tile').first().waitFor();
   const lapse = (n) => page.locator('.stagefx.lapse.s' + n);
   async function add(name, more) {
-    await page.getByRole('button', { name: 'Add bread' }).click();
+    await addBread(page);
     await field(page, 'Name').fill(name);
     await field(page, 'Date').fill('2026-11-20');
     await more();
@@ -1355,7 +1424,7 @@ test('one achievement\'s card has rays, and leaves into the Stats tab; over an o
 
 test('the form answers: a choice throws its emoji, a time that fills itself in flashes, flour where something is removed', async (t) => {
   const page = await open(t, { db: CALM, fx: true });
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   const puff = page.locator('.puff'), gone = () => count(puff, 0);
   const puffed = async (emoji) => {
     await puff.last().waitFor({ state: 'attached' });
@@ -1390,9 +1459,8 @@ test('the form answers: a choice throws its emoji, a time that fills itself in f
   // Dough brings its 25 minutes and the proof in the machine: both flash
   await program(page, 8, 'Dough').click();
   await puffed('\u{1F963}');
-  await page.locator('#f-proof-hours.filled').waitFor();
-  await page.locator('#f-proof-minutes.filled').waitFor();
-  assert.equal(await field(page, 'Proof minutes').inputValue(), '5');
+  await page.locator('.prow .drum.filled').waitFor();
+  assert.equal(await proofTime(page, 'Bread machine').inputValue(), '65');
   await gone();
   // proofing in the fridge: a snowflake
   await page.getByRole('button', { name: 'Fridge', exact: true }).click();
@@ -1473,7 +1541,7 @@ test('a pastry looks over the tab bar once the app has been open a while; it can
   const page = await open(t, { db: CALM, fx: true });
   await page.locator('.gal .tile').first().waitFor();
   // not while a page is open on top
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   assert.equal(await page.evaluate(() => window.LGT.fx.peek('\u{1F950}')), false);
   await page.getByRole('button', { name: 'Cancel' }).click();
   await page.locator('.screen').waitFor({ state: 'detached' });
@@ -1519,6 +1587,257 @@ test('the day of the first loaf is marked a year on; an ordinary day is not', as
   await other.locator('.gal .tile').first().waitFor();
   await other.waitForTimeout(1800);
   await count(other.locator('.rainy'), 0);
+});
+
+// ---------- the + button, Tangzhong, eggs, a parent's defaults ----------
+/** The + button, then Recipe: the new recipe form. */
+async function addRecipe(page) {
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Recipe' }).click();
+  await page.getByRole('heading', { name: 'New recipe' }).waitFor();
+}
+
+test('the + button offers Recipe or Bake; a new recipe can add its bake', async (t) => {
+  const page = await open(t);
+  const add = page.getByRole('button', { name: 'Add', exact: true }), menu = page.getByRole('menu');
+  await add.click();
+  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Recipe', 'Bake']);
+  assert.equal(await add.getAttribute('aria-expanded'), 'true');
+  await page.mouse.click(120, 300);                                           // tapped away
+  await count(menu, 0);
+  await add.click();
+  await menu.waitFor();
+  await page.waitForTimeout(100);
+  await page.keyboard.press('Escape');
+  await count(menu, 0);
+  // with nothing saved yet, Bake is a blank bread
+  await add.click();
+  await menu.getByRole('menuitem', { name: 'Bake' }).click();
+  await page.getByRole('heading', { name: 'New bread' }).waitFor();
+  await count(page.locator('.sheet'), 0);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+
+  // Recipe, saved as it is: a recipe to try and no bread
+  await addRecipe(page);
+  await field(page, 'Name').fill('Brioche');
+  await line(page, 'Flour').getByLabel('Amount').fill('400');
+  const also = page.getByRole('checkbox', { name: 'Add bake' });
+  assert.equal(await also.isChecked(), false);
+  await save(page);
+  await formGone(page);
+  await count(page.locator('.gal .tile'), 0);
+
+  // Recipe with Add bake ticked: it is saved, and the bread form opens on it
+  await addRecipe(page);
+  await field(page, 'Name').fill('Challah');
+  await line(page, 'Flour').getByLabel('Amount').fill('500');
+  await page.locator('.check').click();
+  assert.equal(await also.isChecked(), true);
+  await save(page);
+  await page.getByRole('heading', { name: 'New bread' }).waitFor();
+  await count(page.getByRole('heading', { name: 'New recipe' }), 0);
+  assert.equal(await field(page, 'Name').inputValue(), 'Challah');
+  assert.equal(await line(page, 'Flour').getByLabel('Amount').inputValue(), '500');
+  await snap(page);
+  await save(page);
+  await formGone(page);
+  await count(page.locator('.gal .tile'), 1);
+  assert.match(await page.locator('.gal .tile').innerText(), /Challah/);
+
+  // Bake: the saved recipes first; choosing one fills the bread form from it
+  await add.click();
+  await menu.getByRole('menuitem', { name: 'Bake' }).click();
+  const sheet = page.locator('.sheet');
+  assert.equal(await sheet.locator('h2').innerText(), 'Recipes');
+  assert.deepEqual((await sheet.locator('.opt').allInnerTexts()).map((x) => x.split('\n')[0]), ['Challah', 'Brioche']);
+  await sheet.locator('.opt', { hasText: 'Brioche' }).click();
+  await count(sheet, 0);
+  assert.equal(await field(page, 'Name').inputValue(), 'Brioche');
+  assert.equal(await line(page, 'Flour').getByLabel('Amount').inputValue(), '400');
+  await save(page);
+  await formGone(page);
+  await page.getByRole('button', { name: 'Recipes', exact: true }).click();
+  assert.match(await page.getByRole('tab', { name: /Baked/ }).innerText(), /2/);
+  await count(page.getByRole('tab', { name: /To try/ }).locator('small'), 0);
+});
+
+test('a new recipe can be read from a photo, and baked in the same go', async (t) => {
+  const page = await open(t);
+  await addRecipe(page);
+  await field(page, 'From photo').setInputFiles(await picture(page, '#eee', 900, 1200));
+  await page.getByRole('heading', { name: 'Check recipe' }).waitFor();
+  const checking = page.locator('.screen').last();
+  assert.equal(await checking.getByLabel('Name', { exact: true }).inputValue(), 'Everyday white loaf');
+  await count(checking.locator('.quick'), 0, 'the form being checked has no From photo of its own');
+  await checking.locator('.check').click();
+  await save(page);
+  await page.getByRole('heading', { name: 'New bread' }).waitFor();
+  await count(page.getByRole('heading', { name: /recipe$/ }), 0, 'both recipe forms have closed');
+  assert.equal(await field(page, 'Name').inputValue(), 'Everyday white loaf');
+  assert.equal(await line(page, 'Flour').getByLabel('Amount').inputValue(), '2 7/8');
+  await save(page);
+  await formGone(page);
+  await count(page.locator('.gal .tile'), 1);
+});
+
+test('Tangzhong adds its two rows in gray; a second dairy row is butter', async (t) => {
+  const page = await open(t);
+  await addRecipe(page);
+  await field(page, 'Name').fill('Milk bread');
+  const box = page.locator('.partbox'), amounts = box.getByLabel('Amount');
+  await count(box, 0);
+  await chip(page, 'Tangzhong').click();
+  assert.equal(await box.locator('.phead b').innerText(), 'Tangzhong');
+  assert.deepEqual(await box.locator('.grow > b').allInnerTexts(), ['Flour', 'Dairy']);
+  assert.deepEqual(await box.getByLabel('Type').evaluateAll((l) => l.map((x) => x.value)), ['Bread', 'Milk']);
+  assert.deepEqual(await amounts.evaluateAll((l) => l.map((x) => x.value)), ['20', '100']);
+  assert.deepEqual(await box.getByLabel('Unit').evaluateAll((l) => l.map((x) => x.value)), ['g', 'g']);
+  assert.deepEqual(await amounts.evaluateAll((l) => l.map((x) => x.classList.contains('hint'))), [true, true], 'gray until changed');
+  await count(chip(page, 'Tangzhong'), 0, 'one tangzhong to a recipe');
+  await amounts.first().fill('25');
+  assert.deepEqual(await amounts.evaluateAll((l) => l.map((x) => x.classList.contains('hint'))), [false, true]);
+
+  // the main dough: flour, then dairy twice (milk, then butter; the tangzhong's milk does not count)
+  const main = page.locator('.group > .grow');
+  await main.filter({ has: page.locator('> b', { hasText: /^Flour$/ }) }).getByLabel('Amount').fill('300');
+  await chip(page, 'Dairy').click();
+  await chip(page, 'Dairy').click();
+  const dairy = main.filter({ has: page.locator('> b', { hasText: /^Dairy$/ }) });
+  assert.deepEqual(await dairy.getByLabel('Type').evaluateAll((l) => l.map((x) => x.value)), ['Milk', 'Butter']);
+  await dairy.getByLabel('Amount').first().fill('110');
+  await dairy.getByLabel('Amount').nth(1).fill('30');
+  await page.locator('.check').click();
+  await save(page);
+  await page.getByRole('heading', { name: 'New bread' }).waitFor();
+  assert.deepEqual(await page.locator('.partbox').getByLabel('Amount').evaluateAll((l) => l.map((x) => [x.value, x.classList.contains('hint')])),
+    [['25', false], ['100', false]], 'saved as they stood');
+  await field(page, 'Date').fill('2026-11-20');
+  await save(page);
+  await formGone(page);
+
+  // on the card the tangzhong comes first, under its name; in a summary it is one word
+  await page.locator('.gal .tile').click();
+  assert.match(await page.locator('.ings').innerText(), /^TANGZHONG\s+Bread flour\s+25 g\s+Milk\s+100 g\s+AP flour\s+300 g\s+Milk\s+110 g\s+Butter\s+30 g/i);
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Recipes', exact: true }).click();
+  assert.match(await page.locator('.rc .body').innerText(), /^Tangzhong · AP flour 300 g · Milk 110 g · Butter 30 g/);
+  // its flour is flour used: 325 g
+  await page.getByRole('button', { name: 'Stats', exact: true }).click();
+  assert.equal(await page.locator('.stat', { has: page.locator('.label', { hasText: /Flour used$/i }) }).locator('b').first().innerText(), '0.7 lb');
+
+  // taken away whole from its heading
+  await page.getByRole('button', { name: 'Gallery', exact: true }).click();
+  await page.locator('.gal .tile').click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove Tangzhong' }).click();
+  await count(page.locator('.partbox'), 0);
+  await count(chip(page, 'Tangzhong'), 1);
+});
+
+test('names saved before are read her way: Egg, Milk powder, Cinnamon, hot water as Water', async (t) => {
+  const ing = (group, type, amount, unit) => ({ group, type, amount, unit, note: '' });
+  const page = await open(t, { db: {
+    'recipes/r1': { name: 'Raisin bread', ingredients: [ing('flour', 'Bread', '300', 'g'), ing('dairy', 'Powdered skim milk', '15', 'g'), ing('other', 'Egg', '1', ''),
+      ing('other', 'Egg wash', '1', ''), ing('other', 'Ground cinnamon', '10', 'g'), ing('other', 'Hot water', '120', 'g'), ing('other', 'Gluten', '1', 'tsp'),
+      ing('other', 'Tangzhong', '120', 'g'), ing('other', 'Raisins', '80', 'g')],
+      bake: { programs: [5], size: '1.5', minutes: 200 }, method: '', source: '', link: '', parent: '', flag: '', originals: [], basedOn: null, line: 'r1', tweak: 1, createdAt: 1, updatedAt: 1 }
+  } });
+  await page.getByRole('button', { name: 'Recipes', exact: true }).click();
+  await page.getByRole('tab', { name: /To try/ }).click();
+  await page.locator('.rc .open').click();
+  const card = await page.locator('.ings').innerText();
+  for (const want of ['Milk powder', 'Egg\n', 'Egg wash', 'Cinnamon', 'Hot water', 'Gluten', 'Tangzhong', 'Raisins']) assert.ok(card.includes(want), want + '\n' + card);
+  assert.doesNotMatch(card, /Powdered skim|Ground cinnamon/);
+
+  // in the form: eggs under Egg, the hot water under Water, milk powder a kind of dairy
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  assert.deepEqual(await line(page, 'Egg').getByLabel('Type').evaluateAll((l) => l.map((x) => x.value)), ['Egg', 'Egg wash']);
+  assert.equal(await line(page, 'Water').getByLabel('Type').inputValue(), 'Hot');
+  assert.equal(await line(page, 'Water').getByLabel('Amount').inputValue(), '120');
+  assert.equal(await line(page, 'Dairy').getByLabel('Type').inputValue(), 'Milk powder');
+  assert.deepEqual(await line(page, 'Dairy').getByLabel('Type').locator('option').allInnerTexts(), ['Type', 'Milk', 'Butter', 'Milk powder', 'Other…']);
+  assert.deepEqual(await line(page, 'Other').getByLabel('Ingredient').evaluateAll((l) => l.map((x) => x.value)), ['Cinnamon', 'Gluten', 'Tangzhong', 'Raisins']);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
+
+  // what is offered for a new recipe: no gluten, no hot water, and Tangzhong once (its own two rows)
+  await addRecipe(page);
+  assert.deepEqual(await page.locator('.addrow button').allInnerTexts(), ['Flour', 'Dairy', 'Sugar', 'Egg', 'Tangzhong', 'Cinnamon', 'Raisins', 'Other']);
+});
+
+test('a parent keeps default ingredients, which fill a new recipe filed under it', async (t) => {
+  const r = (name, n) => Object.assign({}, FEATS['recipes/r1'], { name, parent: 'Mantou', line: 'r' + n, createdAt: n, updatedAt: n });
+  const page = await open(t, { db: { 'recipes/r1': r('Mantou', 1), 'recipes/r2': r('Milk Mantou', 2), 'breads/1': FEATS['breads/1'] } });
+  await page.getByRole('button', { name: 'Recipes', exact: true }).click();
+  await page.locator('.rc .open').click();
+  await page.getByRole('button', { name: 'Edit parent' }).click();
+  const sheet = page.locator('.sheet'), rows = sheet.locator('.line');
+  assert.equal(await sheet.locator('.sheetlabel').innerText(), 'SET DEFAULT INGREDIENTS');
+  await count(rows, 0);
+  const plus = (n) => sheet.locator('.addrow').getByRole('button', { name: n, exact: true });
+  await plus('Flour').click();
+  await rows.last().getByLabel('Amount').fill('300');
+  await plus('Dairy').click();
+  await rows.last().getByLabel('Amount').fill('160');
+  await plus('Yeast').click();                                                // a kind with no amount is a default too
+  await plus('Egg').click();
+  await count(rows, 4);
+  // each row is taken away with a − at its left, and says what it is
+  assert.deepEqual(await rows.locator('.glabel').allInnerTexts(), ['Flour', 'Dairy', 'Yeast', 'Egg']);
+  const first = await rows.first().evaluate((el) => Array.from(el.children).map((c) => c.getAttribute('aria-label') || c.className));
+  assert.deepEqual(first.slice(0, 2), ['Remove', 'glabel'], 'the − comes first');
+  await rows.last().getByRole('button', { name: 'Remove' }).click();
+  await count(rows, 3);
+  await sheet.getByRole('button', { name: 'Save', exact: true }).click();
+  await count(sheet, 0);
+  // they are kept
+  await page.getByRole('button', { name: 'Edit parent' }).click();
+  assert.deepEqual(await rows.evaluateAll((l) => l.map((x) => x.querySelector('.glabel').textContent + ' ' + x.querySelector('.amount').value)), ['Flour 300', 'Dairy 160', 'Yeast ']);
+  await page.mouse.click(195, 30);
+  await count(sheet, 0);
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Gallery', exact: true }).click();
+
+  // a new recipe: choosing that parent fills the rows, gray until changed
+  await addRecipe(page);
+  await field(page, 'Name').fill('Scallion mantou');
+  await field(page, 'Parent').selectOption('Mantou');
+  assert.deepEqual(await page.locator('.group > .grow > b').allInnerTexts(), ['Flour', 'Dairy', 'Yeast']);
+  assert.equal(await line(page, 'Flour').getByLabel('Amount').inputValue(), '300');
+  assert.equal(await line(page, 'Dairy').getByLabel('Amount').inputValue(), '160');
+  assert.equal(await line(page, 'Yeast').getByLabel('Type').inputValue(), 'Instant');
+  assert.match(await line(page, 'Flour').getByLabel('Amount').getAttribute('class'), /hint/);
+  await line(page, 'Flour').getByLabel('Amount').fill('320');
+  assert.doesNotMatch(await line(page, 'Flour').getByLabel('Amount').getAttribute('class'), /hint/);
+  await save(page);
+  await formGone(page);
+  const saved = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('lgt-dev-db'))).filter((d) => d.name === 'Scallion mantou')[0]);
+  assert.equal(saved.parent, 'Mantou');
+  assert.deepEqual(saved.ingredients.map((i) => [i.group, i.type, i.amount, i.unit]), [['flour', 'AP', '320', 'g'], ['dairy', 'Milk', '160', 'g']],
+    'the yeast row, left without an amount, is not saved');
+
+  // amounts already entered are never replaced
+  await addRecipe(page);
+  await line(page, 'Flour').getByLabel('Amount').fill('555');
+  await field(page, 'Parent').selectOption('Mantou');
+  assert.equal(await line(page, 'Flour').getByLabel('Amount').inputValue(), '555');
+  assert.deepEqual(await page.locator('.group > .grow > b').allInnerTexts(), ['Flour', 'Water', 'Yeast', 'Salt']);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Discard' }).click();
+
+  // renamed, a parent keeps its defaults
+  await page.getByRole('button', { name: 'Recipes', exact: true }).click();
+  await page.getByRole('tab', { name: /Baked/ }).click();
+  await page.locator('.rc .open').click();
+  await page.getByRole('button', { name: 'Edit parent' }).click();
+  await field(page, 'Parent name').fill('Steamed buns');
+  await sheet.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.locator('.screen h2', { hasText: 'Steamed buns' }).waitFor();
+  await page.getByRole('button', { name: 'Edit parent' }).click();
+  await count(rows, 3);
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('lgt-dev-db'))['meta/labels']);
+  assert.deepEqual(Object.keys(stored.defaults), ['steamed buns']);
+  assert.deepEqual(stored.defaults['steamed buns'][0], { group: 'flour', type: 'AP', amount: '300', unit: 'g', note: '' });
 });
 
 test('the Baked recipes can be sorted like the Gallery', async (t) => {
@@ -1580,7 +1899,7 @@ test('the country list can be sorted like the gallery, and remembers it', async 
 test('typing part of a name offers the saved recipe', async (t) => {
   const page = await open(t);
   await logBread(page);
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await field(page, 'Name').fill('mil');
   await page.locator('.suggest').getByRole('button', { name: 'Milk bread' }).click();
   assert.equal(await field(page, 'Name').inputValue(), 'Milk bread');
@@ -1596,13 +1915,14 @@ test('typing part of a name offers the saved recipe', async (t) => {
 
 test('ingredients added once are offered next time', async (t) => {
   const page = await open(t);
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await field(page, 'Name').fill('Honey loaf');
   await line(page, 'Flour').getByLabel('Amount').fill('3');
   await line(page, 'Yeast').getByLabel('Amount').fill('1/2');
   await line(page, 'Yeast').getByLabel('Unit').selectOption('tbsp');
   await chip(page, 'Other').click();
   await line(page, 'Other').getByLabel('Ingredient').fill('Eggs');
+  assert.equal(await line(page, 'Other').getByLabel('Amount').inputValue(), '1', 'counted, not weighed');
   await chip(page, 'Other').click();
   await line(page, 'Other').getByLabel('Ingredient').nth(1).fill('Canola oil');
   await line(page, 'Other').getByLabel('Amount').nth(1).fill('2');
@@ -1613,23 +1933,26 @@ test('ingredients added once are offered next time', async (t) => {
   await save(page);
   await formGone(page);
 
-  // honey went under Sugar, canola oil is just Oil; what was named before is one tap away
+  // honey went under Sugar, the eggs under Egg, canola oil is just Oil; what was named before is one tap away
   await page.locator('.gal .tile').click();
-  assert.match(await page.locator('.ings').innerText(), /Honey\s+2 g[\s\S]*Eggs\s+1[\s\S]*Oil\s+2 tsp/);
+  assert.match(await page.locator('.ings').innerText(), /Honey\s+2 g[\s\S]*Egg\s+1[\s\S]*Oil\s+2 tsp/);
   await page.getByRole('button', { name: 'Back' }).click();
-  await page.getByRole('button', { name: 'Add bread' }).click();
-  assert.deepEqual(await page.locator('.addrow button').allInnerTexts(), ['Flour', 'Dairy', 'Sugar', 'Eggs', 'Oil', 'Other']);
+  await addBread(page);
+  assert.deepEqual(await page.locator('.addrow button').allInnerTexts(), ['Flour', 'Dairy', 'Sugar', 'Egg', 'Tangzhong', 'Oil', 'Other']);
   assert.equal(await line(page, 'Yeast').getByLabel('Unit').inputValue(), 'g', 'units always start in grams');
-  await chip(page, 'Eggs').click();
-  assert.equal(await line(page, 'Other').getByLabel('Amount').inputValue(), '1');
-  assert.equal(await line(page, 'Other').getByLabel('Unit').inputValue(), '');
+  // Egg is a row of its own, counted, with egg wash as a kind
+  await chip(page, 'Egg').click();
+  assert.equal(await line(page, 'Egg').getByLabel('Type').inputValue(), 'Egg');
+  assert.deepEqual(await line(page, 'Egg').getByLabel('Type').locator('option').allInnerTexts(), ['Type', 'Egg', 'Egg wash', 'Other…']);
+  assert.equal(await line(page, 'Egg').getByLabel('Amount').inputValue(), '1');
+  assert.equal(await line(page, 'Egg').getByLabel('Unit').inputValue(), '');
   await chip(page, 'Oil').click();
-  assert.equal(await line(page, 'Other').getByLabel('Unit').nth(1).inputValue(), 'g');
+  assert.equal(await line(page, 'Other').getByLabel('Unit').inputValue(), 'g');
 });
 
 test('edits made while a photo is still loading are kept', async (t) => {
   const page = await open(t);
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await page.evaluate(() => {                      // a slow phone: the photo takes a while to prepare
     const real = window.LGT.util.resizeImage;
     window.LGT.util.resizeImage = (...a) => new Promise((r) => setTimeout(r, 600)).then(() => real(...a));
@@ -1651,7 +1974,7 @@ test('edits made while a photo is still loading are kept', async (t) => {
 
 test('a bread logged with only a name makes no recipe card', async (t) => {
   const page = await open(t);
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await field(page, 'Name').fill('Mystery loaf');
   await save(page);
   await formGone(page);
@@ -1765,7 +2088,7 @@ test('reads a recipe from a photo; both sizes are saved as variations of one rec
 
 test('From photo on New bread saves a recipe to try, not a bread; Use recipe fills a bread', async (t) => {
   const page = await open(t);
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await field(page, 'From photo').setInputFiles(await picture(page, '#eee', 900, 1200));
   await page.getByRole('heading', { name: 'Check recipe' }).waitFor();
   const check = page.locator('.screen').last();
@@ -1781,7 +2104,7 @@ test('From photo on New bread saves a recipe to try, not a bread; Use recipe fil
   assert.match(await page.locator('.rc').innerText(), /Everyday white loaf/);
 
   // cancelling the check goes back to the bread form
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await field(page, 'From photo').setInputFiles(await picture(page, '#eee', 900, 1200));
   await page.getByRole('heading', { name: 'Check recipe' }).waitFor();
   await page.locator('.screen').last().getByRole('button', { name: 'Cancel' }).click();
@@ -1861,7 +2184,7 @@ test('renaming a recipe renames every tweak and the breads baked from it', async
 test('Split copies an entry so each half can be baked its own way', async (t) => {
   const page = await open(t);
   // dough made in the machine
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await field(page, 'Name').fill('Country dough');
   await field(page, 'Photo').setInputFiles(await picture(page, '#c98a3f'));
   await field(page, 'Date').fill('2026-11-20');
@@ -1996,7 +2319,7 @@ test('entries saved by the first version read correctly', async (t) => {
   await count(page.locator('.gal .tile .flag'), 2);
 
   // what was used before is offered in a new bread
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   assert.equal(await line(page, 'Yeast').getByLabel('Unit').inputValue(), 'g');
   assert.equal(await line(page, 'Salt').getByLabel('Unit').inputValue(), 'g');
 });
@@ -2011,12 +2334,12 @@ test('keeps what was saved after a reload', async (t) => {
 test('says so when storage is not available', async (t) => {
   const page = await open(t, { flags: { noDb: true } });
   await page.getByText('Unavailable').waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Add bread' }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Add', exact: true }).count(), 0);
 });
 
 test('hides photo features the runtime does not offer', async (t) => {
   const page = await open(t, { flags: { noAssets: true, noSample: true } });
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await field(page, 'Name').waitFor();
   assert.equal(await field(page, 'Photo').count(), 0);
   assert.equal(await field(page, 'From photo').count(), 0);
@@ -2031,7 +2354,7 @@ test('interface copy follows the owner\'s rules', async (t) => {
     const found = await page.evaluate(() => {
       const out = { headings: [], labels: [], other: [] };
       const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-      const ours = (el) => !el.closest('.tile, .rc .open, .rc .body, .opt, .suggest, .ings, .src, .method, .comments, .notes, .tname, .achs, #f-parent, #f-flag, #f-sort');
+      const ours = (el) => !el.closest('.tile, .rc .open, .rc .body, .opt, .suggest, .ings, .src, .method, .comments, .notes, .tname, .achs, .drum, #f-parent, #f-flag, #f-sort');
       document.querySelectorAll('h1,h2,h3').forEach((el) => { if (visible(el)) out.headings.push(el.textContent.trim()); });
       document.querySelectorAll('button, .label, .pill, .flag, option, label').forEach((el) => {
         if ((visible(el) || el.tagName === 'OPTION') && ours(el)) out.labels.push(el.textContent.trim());
@@ -2065,7 +2388,7 @@ test('interface copy follows the owner\'s rules', async (t) => {
   await page.getByRole('button', { name: 'Type it in' }).click();
   await audit('new recipe');
   await page.getByRole('button', { name: 'Cancel' }).click();
-  await page.getByRole('button', { name: 'Add bread' }).click();
+  await addBread(page);
   await program(page, 8, 'Dough').click();
   await program(page, 12, 'Bake').click();
   await field(page, 'Added minutes').fill('5');

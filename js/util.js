@@ -89,18 +89,35 @@
   }
 
   // ---------- ingredients ----------
-  var GROUPS = ['flour', 'water', 'dairy', 'yeast', 'salt', 'sugar', 'other'];
-  var GROUP_LABEL = { flour: 'Flour', water: 'Water', dairy: 'Dairy', yeast: 'Yeast', salt: 'Salt', sugar: 'Sugar', other: 'Other' };
+  var GROUPS = ['flour', 'water', 'dairy', 'yeast', 'salt', 'sugar', 'egg', 'other'];
+  var GROUP_LABEL = { flour: 'Flour', water: 'Water', dairy: 'Dairy', yeast: 'Yeast', salt: 'Salt', sugar: 'Sugar', egg: 'Egg', other: 'Other' };
   /** The kinds offered for each group. */
   var DEFAULT_TYPES = {
     flour: ['AP', 'Bread'],
     water: ['Room temp', 'Lukewarm', 'Warm', 'Hot'],
     dairy: ['Milk', 'Butter'],
-    yeast: ['Active dry', 'Instant'],
-    sugar: ['Sugar', 'Brown sugar', 'Honey', 'Molasses']
+    yeast: ['Instant', 'Active dry'],
+    sugar: ['Sugar', 'Brown sugar', 'Honey', 'Molasses'],
+    egg: ['Egg', 'Egg wash']
   };
   /** The kind a new row starts with. */
-  var DEFAULT_TYPE = { flour: 'AP', water: 'Room temp', dairy: 'Milk', yeast: 'Active dry', salt: '', sugar: 'Sugar', other: '' };
+  var DEFAULT_TYPE = { flour: 'AP', water: 'Room temp', dairy: 'Milk', yeast: 'Instant', salt: '', sugar: 'Sugar', egg: 'Egg', other: '' };
+  /**
+   * A part of the dough made ahead, with ingredient rows of its own (kept on each row as `part`).
+   * `rows` are what choosing it adds: the amounts are a starting point, shown in gray until changed.
+   */
+  var PARTS = [
+    { id: 'tangzhong', label: 'Tangzhong', emoji: '🥣',
+      rows: [{ group: 'flour', type: 'Bread', amount: '20', unit: 'g' }, { group: 'dairy', type: 'Milk', amount: '100', unit: 'g' }] }
+  ];
+  function partOf(id) { return PARTS.filter(function (p) { return p.id === id; })[0] || null; }
+  function cleanPart(id) { return partOf(id) ? id : ''; }
+  function partLabel(id) { var p = partOf(id); return p ? p.label : ''; }
+  /** The rows a part starts with. `_hint` marks an amount nobody has changed yet; neither mark is saved. */
+  function partRows(id) {
+    var p = partOf(id);
+    return p ? p.rows.map(function (r) { return Object.assign({ note: '' }, r, { part: id, _auto: true, _hint: true }); }) : [];
+  }
   /** Every measurement starts in grams. */
   var DEFAULT_UNIT = 'g';
   /** Named ingredients that are always one tap away. */
@@ -110,7 +127,7 @@
   /** Counted, not weighed: a new row of one of these starts at 1, with no unit. */
   var COUNTED = /^eggs?$/i;
   /** What pops out of a chip when a row is added: by group, and for a named ingredient by its name. */
-  var GROUP_EMOJI = { flour: '🌾', water: '💧', dairy: '🥛', yeast: '🫧', salt: '🧂', sugar: '🍬' };
+  var GROUP_EMOJI = { flour: '🌾', water: '💧', dairy: '🥛', yeast: '🫧', salt: '🧂', sugar: '🍬', egg: '🥚' };
   var NAMED_EMOJI = [
     [/butter/i, '🧈'], [/egg/i, '🥚'], [/olive/i, '🫒'], [/\boil\b/i, '🫗'], [/honey|molasses|syrup/i, '🍯'], [/milk|cream|yog/i, '🥛'],
     [/chees|parmesan|cheddar|queijo/i, '🧀'], [/garlic/i, '🧄'], [/onion|scallion|chive|leek/i, '🧅'], [/potato/i, '🥔'], [/banana/i, '🍌'],
@@ -131,22 +148,44 @@
     return '🥄';
   }
 
+  /** Named ingredients as the owner calls them. */
+  var RENAMES = [
+    [/^canola( oil)?$/i, 'Oil'],
+    [/^ground cinnamon$/i, 'Cinnamon']
+  ];
+  /** Dry milk, whatever a recipe calls it, is milk powder: a kind of dairy. */
+  var MILK_POWDER = /^((powdered|dry|dried|instant)[ -]?(skim(med)?|non[ -]?fat|whole)?[ -]?milk( powder)?|(skim(med)?|non[ -]?fat|whole)[ -](dry|dried|powdered)[ -]milk|(skim(med)?|non[ -]?fat|whole)[ -]milk powder|milk powder)$/i;
+  /** Named ingredients that are never offered as a chip, though a recipe may still list them (the owner's choice). */
+  var UNOFFERED = ['Gluten'];
+  /** Water named as an ingredient ("Hot water") is the Water row, of that kind. */
+  var WATER_NAMED = /^(hot|boiling|warm|lukewarm|tepid|cold|room[ -]?temp(?:erature)?)?\s*water$/i;
+  var WATER_KIND = { hot: 'Hot', boiling: 'Hot', warm: 'Warm', lukewarm: 'Lukewarm', tepid: 'Lukewarm', cold: 'Cold' };
+  /** A kind of a group, spelled the way the group offers it ("egg wash" -> "Egg wash"). */
+  function knownType(group, type) {
+    return (DEFAULT_TYPES[group] || []).filter(function (t) { return t.toLowerCase() === type.toLowerCase(); })[0] || type;
+  }
   /**
-   * A row as it is read today. The first version kept salt as a named "other" ingredient, and
-   * sweeteners were named ingredients before they had their own row. Some names are read as
-   * the owner calls them: bread machine yeast is instant yeast, and canola oil is just oil.
+   * A row as it is read today. The first version kept salt as a named "other" ingredient;
+   * sweeteners and eggs were named ingredients before they had rows of their own. Some names
+   * are read as the owner calls them: bread machine yeast is instant yeast, canola oil is just
+   * oil, hot water is the Water row, powdered skim milk is milk powder.
    */
   function regroup(i) {
     var group = GROUPS.indexOf(i.group) >= 0 ? i.group : 'other';
     var type = String(i.type || '').trim();
     if (group === 'other' && /^salt$/i.test(type)) return { group: 'salt', type: '' };
     if (group === 'other' && /^(.*\bsugar|honey|molasses)$/i.test(type)) group = 'sugar';
-    if (group === 'sugar') {
-      var known = DEFAULT_TYPES.sugar.filter(function (t) { return t.toLowerCase() === type.toLowerCase(); })[0];
-      type = known || type;
-    }
+    if (group === 'sugar') type = knownType('sugar', type);
     if (group === 'yeast' && /^bread[ -]?machine( yeast)?$/i.test(type)) type = 'Instant';
-    if (group === 'other' && /^canola( oil)?$/i.test(type)) type = 'Oil';
+    if (group === 'other' && /^eggs?$/i.test(type)) { group = 'egg'; type = 'Egg'; }
+    if (group === 'other' && /^egg[ -]?wash$/i.test(type)) { group = 'egg'; type = 'Egg wash'; }
+    if (group === 'egg') type = /^eggs?$/i.test(type) ? 'Egg' : knownType('egg', type);
+    if ((group === 'other' || group === 'dairy') && MILK_POWDER.test(type)) { group = 'dairy'; type = 'Milk powder'; }
+    if (group === 'other') {
+      var w = WATER_NAMED.exec(type);
+      if (w) return { group: 'water', type: w[1] ? (WATER_KIND[w[1].toLowerCase()] || 'Room temp') : '' };
+      for (var n = 0; n < RENAMES.length; n++) if (RENAMES[n][0].test(type)) { type = RENAMES[n][1]; break; }
+    }
     return { group: group, type: group === 'salt' ? '' : type };
   }
   /** The same row, brought up to date, keeping anything else the form keeps on it. */
@@ -159,6 +198,7 @@
     if (ing.group === 'water') return t && !/^room temp/i.test(t) ? (/water/i.test(t) ? t : t + ' water') : 'Water';
     if (ing.group === 'dairy') return t || 'Dairy';
     if (ing.group === 'sugar') return t || 'Sugar';
+    if (ing.group === 'egg') return t || 'Egg';
     if (ing.group === 'yeast') return 'Yeast';
     if (ing.group === 'salt') return 'Salt';
     return t;
@@ -170,11 +210,37 @@
     if (ing.note) parts.push(ing.note);
     return parts.join(', ');
   }
+  /**
+   * The ingredients kept as a label's defaults: every row that names something (a row may have
+   * no amount: the ingredient and its kind are a default too), in the usual order.
+   */
+  function cleanDefaults(list) {
+    return sortIngredients((list || []).map(cleanIngredient).filter(function (i) { return i.group !== 'other' || i.type; }));
+  }
+  /** Defaults as rows for a form: offered, and gray until changed. */
+  function defaultRows(list) {
+    return cleanDefaults(list).map(function (i) { return Object.assign({}, i, { _auto: true, _hint: true }); });
+  }
+  /** True while nothing in a list was entered by hand: every row is blank, or still as it was offered. */
+  function untouched(list) {
+    return (list || []).every(function (i) { return !!i._hint || isBlankIngredient(i); });
+  }
   /** A new row. `_auto` marks one that was offered rather than typed: left without an amount, it is not saved. */
   function newIngredient(group, type) {
     if (type === undefined || type === null) type = DEFAULT_TYPE[group] || '';
-    if (COUNTED.test(type)) return { group: group, type: type, amount: '1', unit: '', note: '', _auto: true };
+    if (group === 'egg' || COUNTED.test(type)) return { group: group, type: type, amount: '1', unit: '', note: '', _auto: true };
     return { group: group, type: type, amount: '', unit: DEFAULT_UNIT, note: '', _auto: true };
+  }
+  /**
+   * The kind a new row of a group starts with, given the rows already there. A second dairy row
+   * after milk is butter. Rows of a part (the tangzhong's milk) do not count.
+   */
+  function nextType(list, group) {
+    if (group === 'dairy') {
+      var have = (list || []).filter(function (i) { return i.group === 'dairy' && !i.part; }).map(function (i) { return String(i.type || '').toLowerCase(); });
+      if (have.indexOf('milk') >= 0 && have.indexOf('butter') < 0) return 'Butter';
+    }
+    return DEFAULT_TYPE[group] || '';
   }
   /** Naming a row something counted (an egg) gives it a count of 1 and no unit, if nothing was entered yet. */
   function countedRow(ing) {
@@ -182,26 +248,29 @@
       ? Object.assign({}, ing, { amount: '1', unit: '' }) : ing;
   }
   function cleanIngredient(i) {
-    var g = regroup(i);
-    return {
+    var g = regroup(i), part = cleanPart(i.part);
+    var out = {
       group: g.group,
       type: g.type,
       amount: String(i.amount || '').trim(),
       unit: UNITS.indexOf(i.unit) >= 0 ? i.unit : '',
       note: String(i.note || '').trim()
     };
+    if (part) out.part = part;                              // only rows of a part carry one
+    return out;
   }
   function isBlankIngredient(i) {
     var c = cleanIngredient(i);
     return !c.amount && !c.note && (!!i._auto || !(c.group === 'other' && c.type));
   }
+  /** A part's rows first (it is made first), then the groups in their fixed order. */
   function sortIngredients(list) {
     return list.map(function (i, n) { return [i, n]; }).sort(function (a, b) {
-      return (GROUPS.indexOf(a[0].group) - GROUPS.indexOf(b[0].group)) || (a[1] - b[1]);
+      return ((a[0].part ? 0 : 1) - (b[0].part ? 0 : 1)) || (GROUPS.indexOf(a[0].group) - GROUPS.indexOf(b[0].group)) || (a[1] - b[1]);
     }).map(function (x) { return x[0]; });
   }
   function lineKey(i) {
-    return [i.group, String(i.type || '').toLowerCase(), i.amount, i.unit].join('|');
+    return [i.part || '', i.group, String(i.type || '').toLowerCase(), i.amount, i.unit].join('|');
   }
   /** Which of `other`'s ingredient lines are not in `base` exactly, as a list of true/false. */
   function changedLines(base, other) {
@@ -227,13 +296,18 @@
     list.forEach(function (n) { n = num(n); if (n !== null && program(n) && out.indexOf(n) < 0) out.push(n); });
     return out;
   }
-  /** The shape the baking details are stored in. */
-  /** Where dough can be proofed. Several can be used for one bake. */
+  /**
+   * Where dough can be proofed. A bake can use several, one after another: each is a proof of
+   * its own, with its own time. `minutes` or `overnight` is what a proof there starts at; the
+   * machine's comes from the machine (`proofMinutes`).
+   */
   var PROOF_PLACES = [
     { id: 'machine', label: 'Bread machine', emoji: '🤖' },
-    { id: 'airfryer', label: 'Air fryer', emoji: '♨️' },
-    { id: 'fridge', label: 'Fridge', emoji: '❄️' }
+    { id: 'airfryer', label: 'Air fryer', emoji: '♨️', minutes: 60 },
+    { id: 'fridge', label: 'Fridge', emoji: '❄️', overnight: true }
   ];
+  /** What a proof left overnight counts as, in minutes, where time is added up. */
+  var OVERNIGHT_MINUTES = 8 * 60;
   var DEFAULT_PROOF = ['machine'];
   /** The proofing places, in a fixed order. Entries saved before proofing was logged were proofed in the machine. */
   function proofOf(b) {
@@ -243,27 +317,89 @@
   function proofPlaces(list) {
     return PROOF_PLACES.map(function (p) { return p.id; }).filter(function (id) { return (list || []).indexOf(id) >= 0; });
   }
-  /** Proofs after the first: each has its own places and time. */
-  function extraProofsOf(b) {
-    return (Array.isArray(b.extraProofs) ? b.extraProofs : []).map(function (x) {
-      return { proof: proofPlaces(x && x.proof), minutes: num(x && x.minutes) };
-    }).filter(function (x) { return x.proof.length || x.minutes !== null; });
-  }
   /** How long a proof in the machine usually takes. */
   function machineProofMinutes() { return (LGT.machine && LGT.machine.proofMinutes) || null; }
   function proofLabels(ids) {
     return PROOF_PLACES.filter(function (p) { return ids.indexOf(p.id) >= 0; }).map(function (p) { return p.label; });
+  }
+  /**
+   * A bake's proofs in order, one per place: [{ place, minutes, overnight }]. This is how the
+   * form and the card show them. Stored, the first is `proof` (its place), `proofMinutes` and
+   * `proofOvernight`; each one after it is an entry of `extraProofs` ({ proof: [place],
+   * minutes, overnight }). Entries saved when one proof could list several places are read as
+   * a proof per place, the first keeping the time. A time with no place is kept as it is.
+   */
+  function proofSteps(b) {
+    b = b || {};
+    var out = [];
+    function add(places, minutes, overnight) {
+      if (overnight) minutes = null;
+      if (!places.length) { if (minutes !== null || overnight) out.push({ place: '', minutes: minutes, overnight: overnight }); return; }
+      places.forEach(function (p, n) { out.push({ place: p, minutes: n ? null : minutes, overnight: n ? false : overnight }); });
+    }
+    add(proofOf(b), num(b.proofMinutes), !!b.proofOvernight);
+    (Array.isArray(b.extraProofs) ? b.extraProofs : []).forEach(function (x) {
+      x = x || {};
+      add(proofPlaces(x.proof), num(x.minutes), !!x.overnight);
+    });
+    return out;
+  }
+  /** The stored fields for a list of proofs. */
+  function proofFields(steps) {
+    var first = steps[0] || null;
+    return {
+      proof: first && first.place ? [first.place] : [],
+      proofMinutes: first && !first.overnight ? num(first.minutes) : null,
+      proofOvernight: !!(first && first.overnight),
+      extraProofs: steps.slice(1).map(function (s) {
+        return Object.assign({ proof: s.place ? [s.place] : [], minutes: s.overnight ? null : num(s.minutes) }, s.overnight ? { overnight: true } : {});
+      })
+    };
+  }
+  /** What a proof in a place starts at: { minutes, overnight }. */
+  function proofDefault(place) {
+    var p = PROOF_PLACES.filter(function (x) { return x.id === place; })[0] || {};
+    if (p.overnight) return { minutes: null, overnight: true };
+    return { minutes: p.minutes != null ? p.minutes : (place === 'machine' ? machineProofMinutes() : null), overnight: false };
+  }
+  /** Tap a place: a proof there is added after the others, at its usual time; tapped again, it is taken away. */
+  function toggleProof(steps, place) {
+    if (steps.some(function (s) { return s.place === place; })) return steps.filter(function (s) { return s.place !== place; });
+    var d = proofDefault(place);
+    return steps.concat([{ place: place, minutes: d.minutes, overnight: d.overnight }]);
+  }
+  /** How long a proof was, in words: "1 h 5 min", "Overnight", or '' when it was not recorded. */
+  function fmtProof(step) { return step && step.overnight ? 'Overnight' : fmtMinutes(step ? step.minutes : null); }
+  /**
+   * The times a proof can be set to, as the scroll offers them: none, every 5 minutes to 3 hours,
+   * then wider steps to 12 hours, then Overnight. A time saved off those steps is offered too.
+   * Each is { value, label }; `value` is the minutes as text, '' for none, or 'overnight'.
+   */
+  function proofTimes(step) {
+    var list = [], m;
+    for (m = 5; m <= 180; m += 5) list.push(m);
+    for (m = 195; m <= 360; m += 15) list.push(m);
+    for (m = 420; m <= 720; m += 60) list.push(m);
+    var own = step && !step.overnight ? num(step.minutes) : null;
+    if (own !== null && own > 0 && list.indexOf(own) < 0) { list.push(own); list.sort(function (a, b) { return a - b; }); }
+    return [{ value: '', label: '–' }].concat(list.map(function (x) { return { value: String(x), label: fmtMinutes(x) }; }))
+      .concat([{ value: 'overnight', label: 'Overnight' }]);
+  }
+  /** The value of `proofTimes` a proof is at, and a proof set to one. */
+  function proofTimeValue(step) { return step.overnight ? 'overnight' : step.minutes === null || step.minutes === undefined ? '' : String(step.minutes); }
+  function withProofTime(step, value) {
+    return Object.assign({}, step, value === 'overnight' ? { minutes: null, overnight: true } : { minutes: num(value), overnight: false });
   }
   function cleanBake(b) {
     b = b || {};
     var programs = programsOf(b), added = num(b.added), manual = manualProgram();
     // Time added by hand is the manual program's time, so having one means the other was used.
     if (added !== null && manual && programs.indexOf(manual.n) < 0) programs.push(manual.n);
-    var extra = !manual || hasManual(programs);
+    var extra = !manual || hasManual(programs), pf = proofFields(proofSteps(b));
     return {
       programs: programs, size: b.size || '', crust: b.crust || '', minutes: num(b.minutes),
       added: extra ? added : null, reason: extra ? String(b.reason || '').trim() : '',
-      proof: proofOf(b), proofMinutes: num(b.proofMinutes), extraProofs: extraProofsOf(b),
+      proof: pf.proof, proofMinutes: pf.proofMinutes, proofOvernight: pf.proofOvernight, extraProofs: pf.extraProofs,
       ovenTemp: num(b.ovenTemp), ovenMinutes: num(b.ovenMinutes)
     };
   }
@@ -292,7 +428,7 @@
     var c = cleanRecipe(r), b = c.bake;
     return !c.ingredients.length && !c.method && !c.source && !c.link && !c.parent && !c.flag && !c.originals.length &&
       !b.programs.length && !b.size && !b.crust && b.minutes === null && b.added === null && !b.reason &&
-      b.ovenTemp === null && b.ovenMinutes === null && b.proofMinutes === null && !b.extraProofs.length;
+      b.ovenTemp === null && b.ovenMinutes === null && b.proofMinutes === null && !b.proofOvernight && !b.extraProofs.length;
   }
   /** What makes two bakes the same variation: the ingredients and the baking details. */
   function recipeKey(r) {
@@ -343,10 +479,15 @@
     if (o.current && !o.others && inLine(o.current)) return { action: 'update', id: o.current.id };
     return { action: 'create', basedOn: start ? start.id : null };
   }
+  /** A recipe's ingredients in a line: name and amount each. A part is one entry, by its name. */
   function ingredientSummary(recipe) {
-    return (recipe.ingredients || []).map(function (i) {
-      return { name: ingredientName(i), amount: amountLabel(i) };
-    }).filter(function (x) { return x.name; });
+    var parts = {}, out = [];
+    (recipe.ingredients || []).map(upgradeIngredient).forEach(function (i) {
+      var part = cleanPart(i.part);
+      if (part) { if (!parts[part]) { parts[part] = true; out.unshift({ name: partLabel(part), amount: '' }); } return; }
+      out.push({ name: ingredientName(i), amount: amountLabel(i) });
+    });
+    return out.filter(function (x) { return x.name; });
   }
 
   // ---------- flags ----------
@@ -418,8 +559,8 @@
   function minutesSpent(bake, splitCopy) {
     var b = cleanBake(bake), sum = 0;
     if (!splitCopy) {
-      sum += (b.minutes || 0) + (b.proofMinutes || 0);
-      b.extraProofs.forEach(function (x) { sum += x.minutes || 0; });
+      sum += b.minutes || 0;
+      proofSteps(b).forEach(function (s) { sum += s.overnight ? OVERNIGHT_MINUTES : (s.minutes || 0); });
     }
     return sum + (b.added || 0) + (b.ovenMinutes || 0);
   }
@@ -435,6 +576,28 @@
     var d = Math.floor(min / 1440), h = Math.round((min % 1440) / 60);
     if (h === 24) { d++; h = 0; }
     return d + ' d' + (h ? ' ' + h + ' h' : '');
+  }
+
+  // ---------- charts ----------
+  /**
+   * Round steps for an axis that starts at zero and reaches at least `max`: { step, top, ticks },
+   * with no more than four steps above zero. `whole` keeps the steps to whole numbers (loaves).
+   */
+  function axisTicks(max, whole) {
+    max = Math.max(num(max) || 0, 0);
+    if (!max) return { step: 1, top: 1, ticks: [0, 1] };
+    // the smallest of 1, 2, 5 (times a power of ten) that reaches the top in four steps or fewer
+    var pow = Math.pow(10, Math.floor(Math.log10(max)) - 1), step = pow;
+    if (whole && pow < 1) pow = 1;
+    [1, 2, 5, 10, 20, 50, 100].some(function (m) { step = m * pow; return max / step <= 4 + 1e-9; });
+    var n = Math.ceil(max / step - 1e-9), ticks = [];
+    for (var i = 0; i <= n; i++) ticks.push(+(i * step).toFixed(6));
+    return { step: step, top: +(n * step).toFixed(6), ticks: ticks };
+  }
+  /** A day ("YYYY-MM-DD") as a number that grows by one a day, for placing it along an axis. */
+  function dayNumber(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+    return m ? Math.round(Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000) : null;
   }
 
   // ---------- ratings ----------
@@ -514,15 +677,16 @@
     var t = n % 100, u = n % 10;
     return n + (t >= 11 && t <= 13 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th');
   }
-  /** Another proof, starting in the machine at its usual time. */
-  function newProof() { return { proof: DEFAULT_PROOF.slice(), minutes: machineProofMinutes() }; }
-  /** Apply a change to the baking details, keeping size, crust, time and added time consistent with the programs. */
+  /**
+   * Apply a change to the baking details, keeping size, crust, time and added time consistent
+   * with the programs. `steps` in the patch is the list of proofs (see `proofSteps`).
+   */
   function withBake(bake, patch) {
     var prev = cleanBake(bake);
     var next = Object.assign({}, prev, patch);
     next.programs = programsOf(next);
-    next.proof = proofPlaces(next.proof);
-    next.extraProofs = Array.isArray(next.extraProofs) ? next.extraProofs : [];
+    var steps = Array.isArray(patch.steps) ? patch.steps : proofSteps(next);
+    delete next.steps;
     var wasAuto = prev.minutes === null || prev.minutes === totalMinutes(prev.programs, prev.size);
     if ('programs' in patch || 'size' in patch) {
       var sizes = sizesFor(next.programs);
@@ -533,15 +697,16 @@
     if (('programs' in patch || 'size' in patch) && wasAuto && !('minutes' in patch)) {
       next.minutes = totalMinutes(next.programs, next.size);
     }
-    // A proof in the machine starts at its usual time: when it is chosen, or when a dough program is
-    // chosen while it is. Taking it away again takes that time with it, unless it was changed.
-    var usual = machineProofMinutes(), inMachine = next.proof.indexOf('machine') >= 0;
-    if (usual !== null && !('proofMinutes' in patch)) {
-      var turnedOn = inMachine && (prev.proof.indexOf('machine') < 0 || (hasDough(next.programs) && !hasDough(prev.programs)));
-      if (turnedOn && prev.proofMinutes === null) next.proofMinutes = usual;
-      if (!inMachine && prev.proof.indexOf('machine') >= 0 && prev.proofMinutes === usual) next.proofMinutes = null;
+    // A proof in the machine with no time yet starts at the machine's usual one when a dough
+    // program is chosen: the program's rise is that proof. (Tapping the machine as a place
+    // starts it there too: see toggleProof.)
+    var usual = machineProofMinutes();
+    if (usual !== null && hasDough(next.programs) && !hasDough(prev.programs)) {
+      steps = steps.map(function (s) {
+        return s.place === 'machine' && s.minutes === null && !s.overnight ? Object.assign({}, s, { minutes: usual }) : s;
+      });
     }
-    return next;
+    return Object.assign(next, proofFields(steps));
   }
 
   // ---------- links ----------
@@ -589,14 +754,18 @@
     num: num, fmtMinutes: fmtMinutes, splitMinutes: splitMinutes, joinMinutes: joinMinutes,
     prettyAmount: prettyAmount, parseAmount: parseAmount, amountLabel: amountLabel, unitLabel: unitLabel,
     UNITS: UNITS, GROUPS: GROUPS, GROUP_LABEL: GROUP_LABEL, DEFAULT_TYPES: DEFAULT_TYPES, DEFAULT_UNIT: DEFAULT_UNIT,
-    DEFAULT_TYPE: DEFAULT_TYPE, PROOF_PLACES: PROOF_PLACES, proofLabels: proofLabels, newProof: newProof, ordinal: ordinal, countedRow: countedRow, STAPLES: STAPLES, STARTING: STARTING, upgradeIngredient: upgradeIngredient,
+    DEFAULT_TYPE: DEFAULT_TYPE, PROOF_PLACES: PROOF_PLACES, OVERNIGHT_MINUTES: OVERNIGHT_MINUTES, proofLabels: proofLabels, proofSteps: proofSteps,
+    toggleProof: toggleProof, proofDefault: proofDefault, fmtProof: fmtProof, proofTimes: proofTimes, proofTimeValue: proofTimeValue, withProofTime: withProofTime,
+    ordinal: ordinal, countedRow: countedRow, STAPLES: STAPLES, STARTING: STARTING, upgradeIngredient: upgradeIngredient,
+    PARTS: PARTS, cleanPart: cleanPart, partLabel: partLabel, partRows: partRows, nextType: nextType, UNOFFERED: UNOFFERED,
+    cleanDefaults: cleanDefaults, defaultRows: defaultRows, untouched: untouched,
     ingredientName: ingredientName, ingredientDetail: ingredientDetail, ingredientEmoji: ingredientEmoji, newIngredient: newIngredient,
     cleanIngredient: cleanIngredient, isBlankIngredient: isBlankIngredient, changedLines: changedLines,
     emptyRecipe: emptyRecipe, isEmptyRecipe: isEmptyRecipe, cleanRecipe: cleanRecipe, cleanBake: cleanBake,
     recipeKey: recipeKey, nameKey: nameKey, planRecipeSave: planRecipeSave, roman: roman, tweakName: tweakName, ingredientSummary: ingredientSummary,
     FLAGS: FLAGS, GLOBAL: GLOBAL, cleanFlag: cleanFlag, flagEmoji: flagEmoji, flagName: flagName, cleanSource: cleanSource, photosOf: photosOf,
     STAGES: STAGES, stageNumber: stageNumber, cleanStage: cleanStage, stageLabel: stageLabel, stageAt: stageAt, flourGrams: flourGrams, minutesSpent: minutesSpent, fmtWeight: fmtWeight, fmtSpan: fmtSpan,
-    RATINGS: RATINGS, rating: rating, fmtRating: fmtRating,
+    RATINGS: RATINGS, rating: rating, fmtRating: fmtRating, axisTicks: axisTicks, dayNumber: dayNumber,
     program: program, manualProgram: manualProgram, sizesFor: sizesFor, hasCrust: hasCrust, hasDough: hasDough,
     hasManual: hasManual, programMinutes: programMinutes, totalMinutes: totalMinutes, programLabels: programLabels,
     toggleProgram: toggleProgram, isBaked: isBaked, sizeLabel: sizeLabel, crustLabel: crustLabel, withBake: withBake,

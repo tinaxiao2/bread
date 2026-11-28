@@ -90,17 +90,16 @@
     if (b.crust) cells.push(['Crust color', [U.crustLabel(b.crust)]]);
     if (b.minutes !== null) cells.push(['Time', [U.fmtMinutes(b.minutes)]]);
     if (b.added) cells.push(['Added', ['+' + U.fmtMinutes(b.added)], b.reason]);
-    var proof = U.proofLabels(b.proof);
-    if (proof.length || b.proofMinutes !== null) cells.push(['Proofing', proof.length ? proof : [U.fmtMinutes(b.proofMinutes)], proof.length && b.proofMinutes !== null ? U.fmtMinutes(b.proofMinutes) : '']);
-    b.extraProofs.forEach(function (x, i) {
-      var places = U.proofLabels(x.proof);
-      cells.push([U.ordinal(i + 2) + ' proof', places.length ? places : [U.fmtMinutes(x.minutes)], places.length && x.minutes !== null ? U.fmtMinutes(x.minutes) : '']);
+    // a proof per place, in the order they happened: where, and for how long
+    U.proofSteps(b).forEach(function (x, i) {
+      var place = U.proofLabels([x.place])[0] || '', t = U.fmtProof(x);
+      if (place || t) cells.push([i ? U.ordinal(i + 1) + ' proof' : 'Proofing', [place || t], place ? t : '']);
     });
     if (b.ovenTemp !== null) cells.push(['Oven', [b.ovenTemp + '°F'], b.ovenMinutes !== null ? U.fmtMinutes(b.ovenMinutes) : '']);
     else if (b.ovenMinutes !== null) cells.push(['Oven', [U.fmtMinutes(b.ovenMinutes)]]);
     var link = U.safeLink(r.link), host = '';
     try { host = link ? new URL(link).hostname.replace(/^www\./, '') : ''; } catch (e) { host = ''; }
-    var ings = (r.ingredients || []).filter(function (i) { return U.ingredientName(i); });
+    var ings = (r.ingredients || []).map(U.upgradeIngredient).filter(function (i) { return U.ingredientName(i); });
     var marks = props.against ? U.changedLines(props.against, { ingredients: ings }) : [];
     return html`<div class="rcard">
       ${props.title ? html`<div class="rhead">
@@ -112,8 +111,13 @@
       </div>` : null}
       ${ings.length ? html`<ul class="ings">
         ${ings.map(function (i, n) {
-          var detail = U.ingredientDetail(i);
-          return html`<li key=${n} class=${marks[n] ? 'diff' : ''} style=${'--k:' + Math.min(n, 14)}><span>${U.ingredientName(i)}${detail ? html`<em>${detail}</em>` : null}</span><b>${U.amountLabel(i)}</b></li>`;
+          var detail = U.ingredientDetail(i), part = U.cleanPart(i.part), before = n ? U.cleanPart(ings[n - 1].part) : '';
+          // a part made ahead (the tangzhong) is listed first, under its own name
+          return [
+            part && part !== before ? html`<li key=${'p' + n} class="parthead" style=${'--k:' + Math.min(n, 14)}>${U.partLabel(part)}</li>` : null,
+            html`<li key=${n} class=${(marks[n] ? 'diff' : '') + (part ? ' inpart' : before ? ' afterpart' : '')} style=${'--k:' + Math.min(n, 14)}><span>${U.ingredientName(i)}${
+              detail ? html`<em>${detail}</em>` : null}</span><b>${U.amountLabel(i)}</b></li>`
+          ];
         })}
       </ul>` : null}
       ${cells.length ? html`<div class="bake">
@@ -484,10 +488,13 @@
     useEffect(function () { if (!g) nav.close(props.k); }, [!g]);
     if (!g) return null;
     function saveLabel() {
-      var to = String(editing.name || '').trim(), cover = editing.cover;
+      var to = String(editing.name || '').trim(), cover = editing.cover, was = editing;
       setEditing(null);
       if (!to) return;
-      (editing.picked ? store.setLabelCover(g.name, cover) : Promise.resolve()).then(function () { return store.renameLabel(g.name, to); });
+      Promise.resolve()
+        .then(function () { return was.picked ? store.setLabelCover(g.name, cover) : null; })
+        .then(function () { return was.defaultsSet ? store.setLabelDefaults(g.name, was.defaults) : null; })
+        .then(function () { return store.renameLabel(g.name, to); });
     }
     var list = g.lines.slice().sort(function (a, b) { return firstMade(b) - firstMade(a); });   // newest recipe first
     if (!line || list.indexOf(line) < 0) line = list[0];
@@ -506,7 +513,9 @@
         ${photos.length ? html`<${Hero} photos=${photos} onView=${setView}/>` : null}
         <div class=${'wrap page' + (photos.length ? '' : ' nohero') + side}>
           <h2 class="serif">${heading}${g.label ? html`<button type="button" class="round sm" aria-label="Edit parent"
-            onClick=${function () { setEditing({ name: g.name, cover: photos[0] || null }); }}><${Icon} name="edit"/></button>` : null}</h2>
+            onClick=${function () {
+              setEditing({ name: g.name, cover: photos[0] || null, defaults: F.keyed(store.labelDefaults(g.name) || []) });
+            }}><${Icon} name="edit"/></button>` : null}</h2>
           <div class="tags">
             ${g.baked ? html`<span class="pill">Baked ${g.bakedCount}×</span>` : html`<span class="pill sage">To try</span>`}
             <${RecipeCount} n=${list.length}/>
@@ -556,6 +565,9 @@
               onClick=${function () { setEditing(Object.assign({}, editing, { cover: p, picked: true })); }}><${ui.Photo} id=${p.thumb || p.full}/></button>`;
           })}
         </div>` : null}
+        <span class="label sheetlabel">Set default ingredients</span>
+        <${F.IngredientsEditor} minus=${true} list=${editing.defaults}
+          onChange=${function (list) { setEditing(Object.assign({}, editing, { defaults: list, defaultsSet: true })); }}/>
         <div class="formend">
           <button type="button" class="btn primary wide" disabled=${!String(editing.name).trim()} onClick=${saveLabel}>Save</button>
         </div>
@@ -603,7 +615,8 @@
     var fs = useState(init.current), f = fs[0], setF = fs[1];
     var ds = useState(false), dirty = ds[0], setDirty = ds[1];
     var bs = useState(''), busy = bs[0], setBusy = bs[1];           // '', 'saving', 'failed', 'photo'
-    var os = useState(null), overlay = os[0], setOverlay = os[1];   // 'recipes' | 'discard' | 'delete' | {files} | {view}
+    // 'recipes' | 'discard' | 'delete' | {files} | {view}. Opened from Bake, it starts on the saved recipes.
+    var os = useState(props.pick && store.getState().recipes.length ? 'recipes' : null), overlay = os[0], setOverlay = os[1];
     var editing = !!props.breadId, splitting = !editing && !!props.splitFromId;
 
     function set(patch) {
@@ -748,7 +761,7 @@
       var existing = props.recipeId ? store.recipe(props.recipeId) : null;
       init.current = {
         draft: props.reading ? draftFromReading(props.reading) : existing ? draftFromRecipe(existing) : blankDraft(),
-        pending: props.originals || [], both: false
+        pending: props.originals || [], both: false, bake: false
       };
     }
     var fs = useState(init.current), f = fs[0], setF = fs[1];
@@ -770,10 +783,25 @@
       var list = f.both
         ? d.variants.map(function (v, i) { return { recipe: recipeOf(d, i) }; })
         : [{ id: props.recipeId || null, recipe: recipeOf(d) }];
-      store.saveRecipes(list, f.pending).then(function () {
-        nav.close(props.closes || props.k);
-        if (!editing) LGT.fx.greet('recipe', { emoji: '📖', flag: U.flagEmoji(d.flag) });
+      store.saveRecipes(list, f.pending).then(function (ids) {
+        // also adding a bake: the bread form opens on the recipe just saved (the size chosen, of two)
+        var id = f.bake && !editing && ids && ids.length ? ids[Math.min(f.both ? d.index : 0, ids.length - 1)] : null;
+        if (!id) {
+          nav.close(props.closes || props.k);
+          if (!editing) LGT.fx.greet('recipe', { emoji: '📖', flag: U.flagEmoji(d.flag) });
+          return null;
+        }
+        return store.whenRecipe(id).then(function () {
+          nav.close(props.closes || props.k);
+          nav.push({ kind: 'breadForm', fromRecipeId: id });
+        });
       }, function () { setBusy('failed'); });
+    }
+    /** A recipe read from a photo is checked in a form of its own; saving that one closes this one too. */
+    function useReading(result) {
+      setOverlay(null);
+      nav.push({ kind: 'recipeForm', reading: result.reading, originals: result.originals, closes: props.k });
+      LGT.fx.read();
     }
     function remove() {
       setOverlay(null);
@@ -784,6 +812,12 @@
 
     return html`<${ui.Screen} title=${props.reading ? 'Check recipe' : editing ? 'Edit recipe' : 'New recipe'} onBack=${back}
         at=${props.at} leaving=${props.leaving} onGo=${save} goDisabled=${!d.name.trim() || busy === 'saving'}>
+      ${!editing && !props.reading && props.canImport ? html`<div class="quick">
+        <label class="filebtn"><${Icon} name="image"/>From photo
+          <input id="f-recipe-from-photo" type="file" accept="image/*" multiple aria-label="From photo"
+            onChange=${function (e) { var files = filesOf(e); if (files.length) setOverlay({ files: files }); }}/>
+        </label>
+      </div>` : null}
       <${Field} label="Name" mark=${d.name.trim() ? LGT.fx.breadEmoji(d.name) : ''}>
         <div class="namerow">
           <${F.FlagPicker} value=${d.flag} onChange=${function (v) { set({ draft: Object.assign({}, d, { flag: v }) }); }}/>
@@ -800,6 +834,10 @@
         onView=${function (x) { setOverlay({ view: x }); }}/>
       <div class="formend">
         ${busy === 'failed' ? html`<div class="err" role="alert">Not saved</div>` : null}
+        ${editing ? null : html`<label class=${'check' + (f.bake ? ' on' : '')}>
+          <input id="f-add-bake" type="checkbox" checked=${f.bake} onChange=${function (e) { set({ bake: e.target.checked }); }}/>
+          <span class="box" aria-hidden="true"><${Icon} name="check"/></span>Add bake
+        </label>`}
         <${SaveButton} saving=${busy === 'saving'} disabled=${!d.name.trim()} onClick=${save}/>
         ${editing && !inUse ? html`<button type="button" class="btn danger wide" onClick=${function () { setOverlay('delete'); }}>Delete</button>` : null}
       </div>
@@ -807,6 +845,8 @@
         onCancel=${function () { setOverlay(null); }} onConfirm=${function () { nav.close(props.k); }}/>` : null}
       ${overlay === 'delete' ? html`<${ui.Confirm} title="Delete recipe?" action="Delete"
         onCancel=${function () { setOverlay(null); }} onConfirm=${remove}/>` : null}
+      ${overlay && overlay.files ? html`<${Reader} files=${overlay.files} onDone=${useReading}
+        onCancel=${function () { setOverlay(null); }}/>` : null}
       ${overlay && overlay.view ? html`<${ui.Viewer} id=${overlay.view.id} blob=${overlay.view.blob}
         onClose=${function () { setOverlay(null); }}/>` : null}
     <//>`;

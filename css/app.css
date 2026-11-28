@@ -400,8 +400,23 @@ input[type="date"].input::-webkit-datetime-edit { flex: none; }
 .time { display: flex; align-items: center; gap: 7px; font-size: 14.5px; color: var(--ink2); }
 .time .rm { margin-left: auto; width: 40px; height: 40px; display: grid; place-items: center; color: var(--ink3); }
 .time .rm .icon { width: 16px; height: 16px; stroke-width: 2.2; }
-.addproof { width: 40px; height: 40px; margin: -4px 0 18px; border-radius: 50%; border: 1.5px dashed var(--line); background: var(--surface); color: var(--crust); display: grid; place-items: center; }
-.addproof .icon { width: 18px; height: 18px; stroke-width: 2.4; }
+/* proofing: a row per place, each with its time shown like the edge of a wheel */
+.proofs { margin-top: 8px; background: var(--surface); border: 1.5px solid var(--line); border-radius: 16px; overflow: hidden; }
+.prow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 6px 4px 14px; animation: rise .32s var(--ease-out) backwards; }
+.prow + .prow { border-top: 1px solid var(--line); }
+.prow > b { font-size: 15px; font-weight: 650; }
+.drum { position: relative; flex: none; border-radius: 12px; }
+.drumface { display: grid; justify-items: center; width: 132px; padding: 3px 8px; border-radius: 12px; background: var(--fill); color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1.25; }
+.drumface .near { height: 14px; font-size: 11.5px; color: var(--ink3); opacity: .75; transform: scale(.94); white-space: nowrap; }
+.drumface .now { font-size: 16px; font-weight: 650; white-space: nowrap; }
+/* the wheel itself: the choice resting in the band is the one chosen */
+.wheel { position: relative; --row: 40px; height: calc(var(--row) * 5); margin: 4px 0 14px; }
+.wheelscroll { height: 100%; overflow-y: auto; scroll-snap-type: y mandatory; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding: calc(var(--row) * 2) 0; outline: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 34%, #000 66%, transparent); mask-image: linear-gradient(to bottom, transparent, #000 34%, #000 66%, transparent); }
+.wheelscroll::-webkit-scrollbar { display: none; }
+.wopt { height: var(--row); line-height: var(--row); text-align: center; scroll-snap-align: center; font-size: 20px; color: var(--ink2); font-variant-numeric: tabular-nums; cursor: pointer; -webkit-user-select: none; user-select: none; }
+.wopt.on { color: var(--ink); font-weight: 650; }
+.wband { position: absolute; left: 14%; right: 14%; top: calc(var(--row) * 2); height: var(--row); border-radius: 12px; background: var(--butter); pointer-events: none; }
 .cols.times { grid-template-columns: 1.4fr 1fr; }
 .time .input { width: 58px; padding: 0 4px; text-align: center; font-weight: 650; font-size: 17px; }
 .time .input.temp { width: 84px; }
@@ -566,7 +581,6 @@ input[type="date"].input::-webkit-datetime-edit { flex: none; }
 .dots button::after { transition: width .25s var(--ease-out), background .2s ease; }
 .dots button.on::after { width: 17px; border-radius: 4px; }
 .rc.lifted, .photos .photo.lifted { transform: scale(1.03) rotate(-1deg); }
-.proofx { animation: rise .35s var(--ease-out) backwards; }
 
 /* a bread's page: its stars fill one after another, its stage chip and gift settle in */
 .scores > div:nth-child(2) { --g: 1; }
@@ -750,11 +764,59 @@ img.ph.in { opacity: 1; }
 .ach .bar.near i { position: relative; overflow: hidden; }
 .ach .bar.near i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 253, 248, .8) 50%, transparent 70%); transform: translateX(-120%); animation: shine 3.2s ease-in-out 1s infinite; }
 
+/* ---------- this round: ingredients, the wheel, the + menu ---------- */
+/* an amount nobody has changed yet is gray */
+.line .amount.hint { color: var(--ink3); font-weight: 600; }
+/* a part made ahead (the tangzhong): its own box at the top, its rows inside */
+.partbox { background: #FBF3E3; border-bottom: 1px solid var(--line); }
+.partbox .phead { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 0 12px; }
+.partbox .phead b { font-size: 14px; font-weight: 700; color: var(--crust-d); }
+.partbox .phead .rm { width: 28px; height: 28px; display: grid; place-items: center; color: var(--ink3); }
+.partbox .phead .rm .icon { width: 16px; height: 16px; stroke-width: 2.2; }
+.partbox .grow + .grow { border-top: 0; padding-top: 0; }
+.partbox .grow > b { color: var(--ink2); font-weight: 600; }
+.ings li.parthead { display: block; padding: 9px 0 2px; border-bottom: 0; font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--crust); }
+.ings li.inpart { padding-left: 10px; }
+.ings li.afterpart { border-top: 1px solid var(--line); }
+/* Edit parent: the default ingredients, each taken away with a − at its left */
+.sheetlabel { margin: 18px 2px 8px; }
+.group.minus .grow { grid-template-columns: 1fr; padding: 6px 8px; }
+.group.minus .grow + .grow { border-top: 0; padding-top: 0; }
+.line.minus { grid-template-columns: 28px 44px minmax(0, 1fr) 58px 54px; }
+.line .rm.minus, .phead .rm.minus { color: var(--danger); }
+.line .rm.minus .icon, .phead .rm.minus .icon { width: 20px; height: 20px; stroke-width: 2; }
+.line.minus .glabel { font-size: 13.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.group.minus .partbox .phead { justify-content: flex-start; gap: 6px; padding-left: 8px; }
+/* a tick box at the end of a form */
+.check { display: flex; align-items: center; gap: 12px; height: 50px; padding: 0 14px; border-radius: 16px; background: var(--surface); border: 1.5px solid var(--line); font-size: 16px; font-weight: 650; color: var(--ink2); cursor: pointer; -webkit-user-select: none; user-select: none; }
+.check input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.check .box { flex: none; width: 26px; height: 26px; border-radius: 8px; border: 2px solid #D3BE9F; display: grid; place-items: center; color: transparent; transition: background .15s ease, border-color .15s ease; }
+.check .box .icon { width: 18px; height: 18px; stroke-width: 3; }
+.check.on { color: var(--ink); border-color: var(--crust); }
+.check.on .box { background: var(--crust); border-color: var(--crust); color: #fff; animation: chipPop .3s var(--spring); }
+.check:has(input:focus-visible) { outline: 2px solid var(--crust); outline-offset: 2px; }
+/* the + button's two choices spring up above it, and the + turns into a × */
+.fabwrap { z-index: 22; }
+.fabwrap .wrap { flex-direction: column; align-items: flex-end; gap: 12px; }
+.fabscrim { position: fixed; inset: 0; z-index: 21; background: rgba(42, 28, 18, .22); animation: fadeIn .18s ease; }
+.fabmenu { pointer-events: auto; display: grid; gap: 10px; justify-items: end; margin-right: 3px; }
+.fabmenu button { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 20px 0 16px; border-radius: 99px; background: var(--surface); color: var(--ink); font-size: 16px; font-weight: 650; box-shadow: 0 8px 20px -6px rgba(60, 40, 20, .45), 0 1px 3px rgba(0, 0, 0, .12); transform-origin: 100% 100%; animation: menuUp .32s var(--spring) backwards; }
+.fabmenu button:nth-last-child(2) { animation-delay: .05s; }
+.fabmenu button .icon { width: 21px; height: 21px; color: var(--crust); }
+.fabmenu button:active { transform: scale(.96); }
+@keyframes menuUp { from { opacity: 0; transform: translateY(18px) scale(.6); } to { opacity: 1; transform: none; } }
+.fabwrap.open .fab .icon { transform: rotate(45deg); }
+/* the wheel turns like a drum where the browser can tie motion to scrolling */
+@supports (animation-timeline: view()) {
+  .wopt { animation: drumTurn linear both; animation-timeline: view(block); }
+  @keyframes drumTurn { 0% { transform: perspective(300px) rotateX(58deg) scale(.86); } 50% { transform: none; } 100% { transform: perspective(300px) rotateX(-58deg) scale(.86); } }
+}
+
 /* less motion asked for: everything is already where it ends, and nothing flies */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   .spark, .floaty, .stagefx, .rainy, .puff, .peek, .ringfx { display: none; }
-  .hero img.ph { animation: none !important; }     /* tied to scrolling, so no duration shortens it */
+  .hero img.ph, .wopt { animation: none !important; }     /* tied to scrolling, so no duration shortens it */
 }
 
 /* the flows under test hold everything still */

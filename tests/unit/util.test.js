@@ -49,10 +49,11 @@ test('ingredients are labelled for the recipe card', () => {
 
 test('a blank recipe starts with flour, water, yeast and salt, all in grams', () => {
   const rows = U.emptyRecipe().ingredients.map((i) => [i.group, i.type, i.unit]);
-  assert.deepEqual(rows, [['flour', 'AP', 'g'], ['water', 'Room temp', 'g'], ['yeast', 'Active dry', 'g'], ['salt', '', 'g']]);
+  assert.deepEqual(rows, [['flour', 'AP', 'g'], ['water', 'Room temp', 'g'], ['yeast', 'Instant', 'g'], ['salt', '', 'g']]);
   assert.equal(U.newIngredient('sugar').type, 'Sugar');
   assert.equal(U.newIngredient('sugar').unit, 'g');
   assert.deepEqual([U.newIngredient('other', 'Egg').amount, U.newIngredient('other', 'Egg').unit], ['1', '']);
+  assert.deepEqual(U.GROUPS, ['flour', 'water', 'dairy', 'yeast', 'salt', 'sugar', 'egg', 'other']);
   assert.equal(U.newIngredient('dairy').type, 'Milk');
   assert.equal(U.newIngredient('dairy').unit, 'g');
   assert.deepEqual(U.DEFAULT_TYPES.water, ['Room temp', 'Lukewarm', 'Warm', 'Hot']);
@@ -98,7 +99,7 @@ test('a stored recipe is trimmed, ordered and free of blank rows', () => {
     { group: 'other', type: 'Melted butter', amount: '', unit: '', note: '' },
     { group: 'other', type: 'Seeds', amount: '2', unit: '', note: '' }
   ], 'a row that was only offered (Sugar) and never given an amount is dropped; one she named is kept');
-  assert.deepEqual(r.bake, { programs: [1], size: '1.5', crust: '', minutes: 205, added: null, reason: '', proof: ['machine'], proofMinutes: null, extraProofs: [], ovenTemp: null, ovenMinutes: null });
+  assert.deepEqual(r.bake, { programs: [1], size: '1.5', crust: '', minutes: 205, added: null, reason: '', proof: ['machine'], proofMinutes: null, proofOvernight: false, extraProofs: [], ovenTemp: null, ovenMinutes: null });
   assert.equal(r.link, 'https://example.com/recipe');
   assert.equal(r.parent, 'french bread');
 });
@@ -124,10 +125,10 @@ test('links are only ever https', () => {
 test('entries saved before programs could be combined still read correctly', () => {
   // one program, with time added by hand: that was the Bake program
   assert.deepEqual(U.cleanBake({ program: 2, size: '1.5', minutes: 255, added: 10, reason: 'too light' }),
-    { programs: [2, 12], size: '1.5', crust: '', minutes: 255, added: 10, reason: 'too light', proof: ['machine'], proofMinutes: null, extraProofs: [], ovenTemp: null, ovenMinutes: null });
+    { programs: [2, 12], size: '1.5', crust: '', minutes: 255, added: 10, reason: 'too light', proof: ['machine'], proofMinutes: null, proofOvernight: false, extraProofs: [], ovenTemp: null, ovenMinutes: null });
   // a reason left behind with no added time is dropped
   assert.deepEqual(U.cleanBake({ program: 8, minutes: 90, added: null, reason: 'too light' }),
-    { programs: [8], size: '', crust: '', minutes: 90, added: null, reason: '', proof: ['machine'], proofMinutes: null, extraProofs: [], ovenTemp: null, ovenMinutes: null });
+    { programs: [8], size: '', crust: '', minutes: 90, added: null, reason: '', proof: ['machine'], proofMinutes: null, proofOvernight: false, extraProofs: [], ovenTemp: null, ovenMinutes: null });
   assert.deepEqual(U.cleanBake({ program: null }).programs, []);
   assert.deepEqual(U.cleanBake({ programs: [1, 1, 99, '12'] }).programs, [1, 12], 'duplicates and unknown programs go');
   // the same bake reads the same whichever way it was stored
@@ -293,7 +294,6 @@ test('an entry is dough until a bake is recorded', () => {
 test('proofing: where and how long', () => {
   assert.deepEqual(U.cleanBake({}).proof, ['machine'], 'the bread machine unless she says otherwise');
   assert.deepEqual(U.cleanBake({ proof: [] }).proof, [], 'unless she clears it');
-  assert.deepEqual(U.cleanBake({ proof: ['fridge', 'machine', 'oven'] }).proof, ['machine', 'fridge'], 'several, in a fixed order');
   assert.equal(U.cleanBake({ proofMinutes: '720' }).proofMinutes, 720);
   assert.deepEqual(U.proofLabels(['machine', 'airfryer']), ['Bread machine', 'Air fryer']);
   const ing = [{ group: 'flour', type: 'AP', amount: '400', unit: 'g' }];
@@ -371,38 +371,162 @@ test('sweeteners have their own row; some names are read the way she calls them'
   assert.equal(U.countedRow({ group: 'other', type: 'Egg', amount: '2', unit: 'g' }).amount, '2');
 });
 
-test('dough timing and proofs follow where the dough is proofed', () => {
-  // Dough's 90 minutes are 25 of kneading and a 65 minute rise, which is the proof
+test('dough timing follows the machine; each place proofed in is a proof of its own', () => {
+  // Dough's 90 minutes are 25 of kneading and a 65 minute rise, which is the proof in the machine
   let b = U.withBake(U.cleanBake({}), { programs: [8] });
   assert.equal(b.minutes, 25);
   assert.equal(b.proofMinutes, 65);
   assert.equal(U.minutesSpent(b), 90);
-  // proofed elsewhere: the machine's proof time goes
-  b = U.withBake(b, { proof: ['fridge'] });
-  assert.equal(b.minutes, 25);
-  assert.equal(b.proofMinutes, null);
-  // back in the machine
-  b = U.withBake(b, { proof: ['fridge', 'machine'] });
-  assert.equal(b.minutes, 25);
-  assert.equal(b.proofMinutes, 65);
-  // a time she typed is kept
-  b = U.withBake(b, { proofMinutes: 40 });
-  b = U.withBake(b, { proof: ['fridge'] });
-  assert.equal(b.proofMinutes, 40);
-  b = U.withBake(b, { minutes: 30 });
-  b = U.withBake(b, { proof: ['machine'] });
-  assert.equal(b.minutes, 30);
-  // other programs keep their own time; choosing one does not add a proof
+  assert.deepEqual(U.proofSteps(b), [{ place: 'machine', minutes: 65, overnight: false }]);
+  // other programs keep their own time; choosing one does not add a proof time
   const white = U.withBake(U.cleanBake({}), { programs: [1], size: '1.5' });
   assert.equal(white.minutes, 205);
   assert.equal(white.proofMinutes, null);
-  // more proofs: each with its places and time, counted in time spent
-  assert.deepEqual(U.newProof(), { proof: ['machine'], minutes: 65 });
-  const two = U.cleanBake({ programs: [8], minutes: 25, proof: ['fridge'], proofMinutes: 600, extraProofs: [{ proof: ['airfryer'], minutes: 45 }, { proof: [], minutes: null }] });
-  assert.deepEqual(two.extraProofs, [{ proof: ['airfryer'], minutes: 45 }], 'an empty one is dropped');
+
+  // tapping another place adds a proof after it, at that place's usual time
+  let steps = U.toggleProof(U.proofSteps(b), 'airfryer');
+  assert.deepEqual(steps, [{ place: 'machine', minutes: 65, overnight: false }, { place: 'airfryer', minutes: 60, overnight: false }]);
+  steps = U.toggleProof(steps, 'fridge');
+  assert.deepEqual(steps[2], { place: 'fridge', minutes: null, overnight: true }, 'the fridge is overnight');
+  b = U.withBake(b, { steps });
+  assert.deepEqual([b.proof, b.proofMinutes, b.proofOvernight], [['machine'], 65, false]);
+  assert.deepEqual(b.extraProofs, [{ proof: ['airfryer'], minutes: 60 }, { proof: ['fridge'], minutes: null, overnight: true }]);
+  assert.deepEqual(U.proofSteps(U.cleanBake(b)), steps, 'stored and read back the same');
+  assert.equal(U.minutesSpent(b), 25 + 65 + 60 + U.OVERNIGHT_MINUTES, 'a night counts as a set number of hours');
+  assert.equal(U.OVERNIGHT_MINUTES, 480);
+  // tapped again, a place is taken away with its time; the machine tapped back on starts at its own
+  steps = U.toggleProof(U.toggleProof(steps, 'machine'), 'airfryer');
+  assert.deepEqual(steps, [{ place: 'fridge', minutes: null, overnight: true }]);
+  b = U.withBake(b, { steps });
+  assert.deepEqual([b.proof, b.proofMinutes, b.proofOvernight, b.extraProofs], [['fridge'], null, true, []]);
+  assert.equal(U.isEmptyRecipe({ bake: { proof: ['fridge'], proofOvernight: true } }), false);
+  assert.deepEqual(U.toggleProof(steps, 'machine')[1], { place: 'machine', minutes: 65, overnight: false });
+  // a time she set is kept when a dough program is chosen afterwards
+  b = U.withBake(U.cleanBake({}), { steps: [{ place: 'machine', minutes: 40, overnight: false }] });
+  assert.equal(U.withBake(b, { programs: [8] }).proofMinutes, 40);
+  b = U.withBake(b, { minutes: 30 });
+  assert.equal(U.withBake(b, { steps: U.toggleProof(U.proofSteps(b), 'fridge') }).minutes, 30);
+
+  // how a proof's time reads, and what the scroll offers
+  assert.equal(U.fmtProof({ minutes: 65 }), '1 h 5 min');
+  assert.equal(U.fmtProof({ minutes: null, overnight: true }), 'Overnight');
+  assert.equal(U.fmtProof({ minutes: null }), '');
+  const times = U.proofTimes({ minutes: 65 });
+  assert.deepEqual([times[0], times[1], times[times.length - 1]], [{ value: '', label: '–' }, { value: '5', label: '5 min' }, { value: 'overnight', label: 'Overnight' }]);
+  assert.ok(times.some((t) => t.value === '65') && times.some((t) => t.value === '60') && times.some((t) => t.value === '720'));
+  assert.equal(U.proofTimes({ minutes: 47 }).filter((t) => t.value === '47').length, 1, 'a time off the steps is still offered');
+  assert.equal(U.proofTimes({ minutes: 47 }).length, times.length + 1);
+  assert.deepEqual(times.map((t) => t.value), Array.from(new Set(times.map((t) => t.value))), 'each once');
+  assert.equal(U.proofTimeValue({ minutes: 65 }), '65');
+  assert.equal(U.proofTimeValue({ minutes: null, overnight: true }), 'overnight');
+  assert.deepEqual(U.withProofTime({ place: 'fridge', minutes: null, overnight: true }, '30'), { place: 'fridge', minutes: 30, overnight: false });
+  assert.deepEqual(U.withProofTime({ place: 'machine', minutes: 65, overnight: false }, 'overnight'), { place: 'machine', minutes: null, overnight: true });
+  assert.deepEqual(U.withProofTime({ place: 'machine', minutes: 65, overnight: false }, ''), { place: 'machine', minutes: null, overnight: false });
+
+  // entries saved before: one proof could list several places, and further proofs had their own
+  assert.deepEqual(U.proofSteps({ proof: ['machine', 'fridge'], proofMinutes: 60 }),
+    [{ place: 'machine', minutes: 60, overnight: false }, { place: 'fridge', minutes: null, overnight: false }], 'a proof per place; the first keeps the time');
+  assert.deepEqual(U.proofSteps({ proof: ['airfryer'], proofMinutes: 60, extraProofs: [{ proof: ['airfryer'], minutes: 60 }, { proof: ['machine'], minutes: 15 }, { proof: [], minutes: null }] }),
+    [{ place: 'airfryer', minutes: 60, overnight: false }, { place: 'airfryer', minutes: 60, overnight: false }, { place: 'machine', minutes: 15, overnight: false }],
+    'the same place twice is kept; an empty one is dropped');
+  assert.deepEqual(U.proofSteps({ proof: [] }), []);
+  assert.deepEqual(U.proofSteps({ proof: [], proofMinutes: 45 }), [{ place: '', minutes: 45, overnight: false }], 'a time with no place is kept');
+  assert.deepEqual(U.proofSteps({}), [{ place: 'machine', minutes: null, overnight: false }], 'before proofing was logged: the machine');
+  const two = U.cleanBake({ programs: [8], minutes: 25, proof: ['fridge'], proofMinutes: 600, extraProofs: [{ proof: ['airfryer'], minutes: 45 }] });
   assert.equal(U.minutesSpent(two), 25 + 600 + 45);
   assert.notEqual(U.recipeKey({ bake: two }), U.recipeKey({ bake: U.cleanBake({ programs: [8], minutes: 25, proof: ['fridge'], proofMinutes: 600 }) }), 'another proof is another tweak');
+  assert.equal(U.recipeKey({ bake: { proof: ['machine', 'fridge'], proofMinutes: 60 } }),
+    U.recipeKey({ bake: { proof: ['machine'], proofMinutes: 60, extraProofs: [{ proof: ['fridge'], minutes: null }] } }), 'the old shape and the new are the same bake');
   assert.deepEqual([2, 3, 4, 11, 21].map(U.ordinal), ['2nd', '3rd', '4th', '11th', '21st']);
+});
+
+test('eggs have a row of their own, with egg wash as a kind', () => {
+  assert.deepEqual(U.upgradeIngredient({ group: 'other', type: 'Egg', amount: '1', unit: '' }), { group: 'egg', type: 'Egg', amount: '1', unit: '' });
+  assert.equal(U.upgradeIngredient({ group: 'other', type: 'eggs' }).type, 'Egg');
+  assert.deepEqual(U.upgradeIngredient({ group: 'other', type: 'egg wash' }), { group: 'egg', type: 'Egg wash' });
+  assert.equal(U.upgradeIngredient({ group: 'other', type: 'Egg yolk' }).group, 'other', 'only an egg, or egg wash');
+  assert.deepEqual(U.DEFAULT_TYPES.egg, ['Egg', 'Egg wash']);
+  assert.equal(U.GROUP_LABEL.egg, 'Egg');
+  assert.ok(U.GROUPS.indexOf('egg') > U.GROUPS.indexOf('sugar') && U.GROUPS.indexOf('egg') < U.GROUPS.indexOf('other'));
+  assert.deepEqual(U.newIngredient('egg'), { group: 'egg', type: 'Egg', amount: '1', unit: '', note: '', _auto: true }, 'counted: one, with no unit');
+  assert.deepEqual([U.newIngredient('egg', 'Egg wash').amount, U.newIngredient('egg', 'Egg wash').unit], ['1', '']);
+  assert.equal(U.ingredientName({ group: 'egg', type: 'Egg wash' }), 'Egg wash');
+  assert.equal(U.ingredientName({ group: 'egg', type: '' }), 'Egg');
+  assert.equal(U.ingredientEmoji('egg'), '\u{1F95A}');
+});
+
+test('names are read the way she calls them: milk powder, cinnamon, water', () => {
+  const read = (group, type) => { const i = U.upgradeIngredient({ group, type }); return i.group + ':' + i.type; };
+  assert.equal(read('dairy', 'Powdered skim milk'), 'dairy:Milk powder');
+  assert.equal(read('other', 'Nonfat dry milk'), 'dairy:Milk powder');
+  assert.equal(read('other', 'Milk powder'), 'dairy:Milk powder');
+  assert.equal(read('other', 'Dry buttermilk'), 'other:Dry buttermilk', 'not the same thing');
+  assert.equal(read('dairy', 'Milk'), 'dairy:Milk');
+  assert.equal(read('other', 'Ground cinnamon'), 'other:Cinnamon');
+  assert.equal(read('other', 'Cinnamon'), 'other:Cinnamon');
+  assert.equal(read('other', 'Hot water'), 'water:Hot');
+  assert.equal(read('other', 'warm water'), 'water:Warm');
+  assert.equal(read('other', 'Water'), 'water:');
+  assert.equal(read('other', 'Rose water'), 'other:Rose water', 'an ingredient of its own');
+  assert.equal(U.ingredientName(U.upgradeIngredient({ group: 'other', type: 'Hot water' })), 'Hot water');
+  assert.deepEqual(U.UNOFFERED, ['Gluten'], 'never offered as a chip, though a recipe may list it');
+  assert.equal(read('other', 'Gluten'), 'other:Gluten');
+  // a list summed up in a line reads them the same way
+  assert.deepEqual(U.ingredientSummary({ ingredients: [{ group: 'dairy', type: 'Powdered skim milk', amount: '15', unit: 'g' }, { group: 'other', type: 'Egg', amount: '1', unit: '' }] }),
+    [{ name: 'Milk powder', amount: '15 g' }, { name: 'Egg', amount: '1' }]);
+});
+
+test('yeast starts as instant; a second dairy row after milk is butter', () => {
+  assert.equal(U.DEFAULT_TYPE.yeast, 'Instant');
+  assert.equal(U.newIngredient('yeast').type, 'Instant');
+  assert.deepEqual(U.DEFAULT_TYPES.yeast.slice().sort(), ['Active dry', 'Instant']);
+  assert.equal(U.nextType([], 'dairy'), 'Milk');
+  assert.equal(U.nextType([{ group: 'dairy', type: 'Milk' }], 'dairy'), 'Butter');
+  assert.equal(U.nextType([{ group: 'dairy', type: 'milk' }, { group: 'dairy', type: 'Butter' }], 'dairy'), 'Milk');
+  assert.equal(U.nextType([{ group: 'dairy', type: 'Butter' }], 'dairy'), 'Milk');
+  assert.equal(U.nextType([{ group: 'dairy', type: 'Milk', part: 'tangzhong' }], 'dairy'), 'Milk', 'the tangzhong\'s milk does not count');
+  assert.equal(U.nextType([{ group: 'dairy', type: 'Milk' }], 'flour'), 'AP');
+});
+
+test('a tangzhong is a part of the dough with rows of its own', () => {
+  const rows = U.partRows('tangzhong');
+  assert.deepEqual(rows.map((r) => [r.group, r.type, r.amount, r.unit, r.part]), [['flour', 'Bread', '20', 'g', 'tangzhong'], ['dairy', 'Milk', '100', 'g', 'tangzhong']]);
+  assert.ok(rows.every((r) => r._hint && r._auto), 'offered, and gray until changed');
+  assert.deepEqual(U.partRows('nonsense'), []);
+  assert.equal(U.partLabel('tangzhong'), 'Tangzhong');
+  assert.equal(U.cleanPart('other'), '');
+  const main = [{ group: 'flour', type: 'Bread', amount: '300', unit: 'g' }, { group: 'dairy', type: 'Milk', amount: '110', unit: 'g' }];
+  const r = U.cleanRecipe({ name: 'Milk bread', ingredients: main.concat(rows) });
+  assert.deepEqual(r.ingredients, [
+    { group: 'flour', type: 'Bread', amount: '20', unit: 'g', note: '', part: 'tangzhong' },
+    { group: 'dairy', type: 'Milk', amount: '100', unit: 'g', note: '', part: 'tangzhong' },
+    { group: 'flour', type: 'Bread', amount: '300', unit: 'g', note: '' },
+    { group: 'dairy', type: 'Milk', amount: '110', unit: 'g', note: '' }
+  ], 'saved first, each row marked; the rest carry no mark');
+  assert.notEqual(U.recipeKey({ ingredients: main.concat(rows) }), U.recipeKey({ ingredients: main }), 'with a tangzhong is another tweak');
+  assert.deepEqual(U.changedLines({ ingredients: main }, { ingredients: r.ingredients }), [true, true, false, false]);
+  assert.deepEqual(U.ingredientSummary(r).map((x) => x.name + (x.amount ? ' ' + x.amount : '')), ['Tangzhong', 'Bread flour 300 g', 'Milk 110 g'], 'one entry in a summary');
+  assert.equal(U.flourGrams(r.ingredients[0]), 20, 'its flour is flour used');
+  // one left without an amount is not saved, like any row that was only offered
+  const blank = rows.map((x) => Object.assign({}, x, { amount: '' }));
+  assert.deepEqual(U.cleanRecipe({ name: 'x', ingredients: blank }).ingredients, []);
+});
+
+test('a label\'s default ingredients: kept as rows, offered gray, and only while nothing was entered', () => {
+  const kept = U.cleanDefaults([
+    { group: 'yeast', type: 'Instant', amount: '3', unit: 'g', _k: 'k1' }, { group: 'other', type: '', amount: '5', unit: 'g' },
+    { group: 'flour', type: 'AP', amount: '', unit: 'g', _auto: true }, { group: 'other', type: 'Egg', amount: '1', unit: '' }
+  ]);
+  assert.deepEqual(kept, [
+    { group: 'flour', type: 'AP', amount: '', unit: 'g', note: '' },
+    { group: 'yeast', type: 'Instant', amount: '3', unit: 'g', note: '' },
+    { group: 'egg', type: 'Egg', amount: '1', unit: '', note: '' }
+  ], 'a row with no amount is still a default; one that names nothing is not');
+  assert.ok(U.defaultRows(kept).every((r) => r._hint && r._auto));
+  assert.equal(U.untouched(U.emptyRecipe().ingredients), true, 'the blank form');
+  assert.equal(U.untouched(U.defaultRows(kept)), true, 'another label\'s defaults, not changed');
+  assert.equal(U.untouched([{ group: 'flour', type: 'AP', amount: '300', unit: 'g' }]), false);
+  assert.equal(U.untouched(U.defaultRows(kept).concat([{ group: 'salt', type: '', amount: '8', unit: 'g' }])), false);
 });
 
 test('a bread made everywhere is Global, drawn as a loaf', () => {

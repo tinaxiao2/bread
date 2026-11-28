@@ -4,7 +4,7 @@
   var LGT = root.LGT = root.LGT || {};
   var U = LGT.util, P = LGT.platform;
 
-  var state = { phase: 'loading', slow: false, breads: [], recipes: [], toTryOrder: [], labelFlags: {}, labelCovers: {}, labelsLoaded: false, seenAchievements: null, canUpload: false };
+  var state = { phase: 'loading', slow: false, breads: [], recipes: [], toTryOrder: [], labelFlags: {}, labelCovers: {}, labelDefaults: {}, labelsLoaded: false, seenAchievements: null, canUpload: false };
   var listeners = [];
   var db = null, assets = null, timer = null;
   var got = { breads: false, recipes: false };
@@ -57,6 +57,7 @@
         set({
           labelFlags: d && d.flags && typeof d.flags === 'object' ? d.flags : {},
           labelCovers: d && d.covers && typeof d.covers === 'object' ? d.covers : {},
+          labelDefaults: d && d.defaults && typeof d.defaults === 'object' ? d.defaults : {},
           labelsLoaded: true
         });
       }, function () {});
@@ -198,8 +199,24 @@
     lines().forEach(function (l) { if (l.flag) count[l.flag] = (count[l.flag] || 0) + l.tweaks.length; });
     return Object.keys(count).sort(function (a, b) { return count[b] - count[a]; });
   }
-  /** Labels have no documents of their own: their flags and chosen covers are kept in one. */
-  function saveLabels() { return db.doc('meta/labels').set({ flags: state.labelFlags, covers: state.labelCovers }); }
+  /** Labels have no documents of their own: their flags, chosen covers and default ingredients are kept in one. */
+  function saveLabels() {
+    return db.doc('meta/labels').set({ flags: state.labelFlags, covers: state.labelCovers, defaults: state.labelDefaults });
+  }
+  /** The ingredients a label's recipes start from (rows as `recipes` keep them), or null when none were set. */
+  function labelDefaults(name) {
+    var d = state.labelDefaults[U.nameKey(name)];
+    return Array.isArray(d) && d.length ? U.cleanDefaults(d) : null;
+  }
+  /** Keep a label's default ingredients. Nothing is written when they have not changed. */
+  function setLabelDefaults(name, list) {
+    var k = U.nameKey(name), rows = U.cleanDefaults(list);
+    if (!k || JSON.stringify(rows) === JSON.stringify(labelDefaults(name) || [])) return Promise.resolve();
+    var next = Object.assign({}, state.labelDefaults);
+    if (rows.length) next[k] = rows; else delete next[k];
+    set({ labelDefaults: next });
+    return saveLabels();
+  }
   /** The photo chosen to stand for a label ({full, thumb}), if any. */
   function labelCover(name) { var c = state.labelCovers[U.nameKey(name)]; return c && c.full ? c : null; }
   function setLabelCover(name, photo) {
@@ -235,8 +252,8 @@
     return saveLabels();
   }
   /**
-   * Rename a label: every recipe filed under it moves to the new name, with its flag and its
-   * place in the To try ranking.
+   * Rename a label: every recipe filed under it moves to the new name, with its flag, cover,
+   * default ingredients and its place in the To try ranking.
    */
   function renameLabel(oldName, newName) {
     var from = U.nameKey(oldName), to = String(newName || '').trim();
@@ -258,7 +275,14 @@
       if (!covers[U.nameKey(to)]) covers[U.nameKey(to)] = cover;
       set({ labelCovers: covers });
     }
-    if ((flag || cover) && U.nameKey(to) !== from) jobs.push(saveLabels());
+    var defaults = state.labelDefaults[from];
+    if (defaults && U.nameKey(to) !== from) {
+      var all = Object.assign({}, state.labelDefaults);
+      delete all[from];
+      if (!all[U.nameKey(to)]) all[U.nameKey(to)] = defaults;
+      set({ labelDefaults: all });
+    }
+    if ((flag || cover || defaults) && U.nameKey(to) !== from) jobs.push(saveLabels());
     var oldKey = 'label:' + from, newKey = 'label:' + U.nameKey(to);
     if (oldKey !== newKey && state.toTryOrder.indexOf(oldKey) >= 0) {
       var order = state.toTryOrder.map(function (k) { return k === oldKey ? newKey : k; });
@@ -378,6 +402,50 @@
     };
   }
 
+  // ---------- progress ----------
+  /**
+   * Her progress over time, for the graphs on Stats: a list of points per graph, in date order.
+   * Each point is { date, value, name, flag, open }: `open` is where tapping it goes (the bake,
+   * or for a first the recipe). Counted the way Stats counts:
+   *   loaves     every dated bake: how many so far
+   *   rating     every rated, dated bake: its rating
+   *   flour      every entry with flour (a split copy's dough is its original's): grams so far.
+   *              An entry dated "–" is placed on the day it was written down, so the last
+   *              point is the Flour used total.
+   *   recipes    the first bake of each recipe: how many recipes baked so far
+   *   countries  the first bake from each country: how many so far
+   */
+  function progress() { return remember('progress', buildProgress); }
+  function buildProgress() {
+    function inOrder(list) {
+      return list.sort(function (a, b) { return a.day.localeCompare(b.day) || (a.b.createdAt || 0) - (b.b.createdAt || 0); });
+    }
+    function point(x, value, more) {
+      return Object.assign({ date: x.day, value: value, name: x.b.name || '', flag: breadFlag(x.b), open: { kind: 'bread', id: x.b.id } }, more);
+    }
+    var dated = inOrder(bakedOf(state.breads).map(function (b) { return { b: b, day: b.date }; }));
+    var loaves = dated.map(function (x, i) { return point(x, i + 1); });
+    var rating = dated.filter(function (x) { return U.rating(x.b) !== null; }).map(function (x) { return point(x, U.rating(x.b)); });
+    var seenLine = {}, seenFlag = {}, recipes = [], countries = [];
+    dated.forEach(function (x) {
+      var r = x.b.recipeId ? recipe(x.b.recipeId) : null, l = r ? lineOf(r) : null;
+      if (!l) return;
+      var flag = lineFlag(l), to = { kind: 'recipe', id: r.id };
+      if (!seenLine[l.id]) { seenLine[l.id] = true; recipes.push(point(x, recipes.length + 1, { name: l.name, flag: flag, open: to })); }
+      if (flag && !seenFlag[flag]) { seenFlag[flag] = true; countries.push(point(x, countries.length + 1, { name: U.flagName(flag), flag: flag, open: to })); }
+    });
+    var sum = 0, flour = [];
+    inOrder(state.breads.map(function (b) { return { b: b, day: isBakedBread(b) ? b.date : U.isoDay(b.createdAt) }; }).filter(function (x) { return x.day; }))
+      .forEach(function (x) {
+        var r = x.b.recipeId ? recipe(x.b.recipeId) : null, grams = 0;
+        if (r && !x.b.splitFrom) (r.ingredients || []).forEach(function (raw) { grams += U.flourGrams(U.upgradeIngredient(raw)) || 0; });
+        if (!grams) return;
+        sum += grams;
+        flour.push(point(x, sum));
+      });
+    return { loaves: loaves, rating: rating, flour: flour, recipes: recipes, countries: countries };
+  }
+
   // ---------- achievements ----------
   function lineFlag(l) { return l.flag || (l.parent ? labelFlag(l.parent) : ''); }
   /** What the achievements are worked out from: see achievements.js. Counted the way Stats counts. */
@@ -447,15 +515,29 @@
   var added = null;
   function justAdded(kind, id) { return !!(added && added.kind === kind && added.id === id && Date.now() - added.at < 4000); }
 
+  /** Resolves once a recipe just written is in the live list (or after a moment, whatever has arrived). */
+  function whenRecipe(id) {
+    return new Promise(function (resolve) {
+      if (recipe(id)) { resolve(recipe(id)); return; }
+      var stop = subscribe(function () { if (recipe(id)) done(); });
+      var t = setTimeout(done, 3000);
+      function done() { clearTimeout(t); stop(); resolve(recipe(id)); }
+    });
+  }
+
   /** Recipe names, most recently used first. */
   function names() { return lines().map(function (l) { return l.name; }); }
-  /** Named ingredients added before, most used first. */
+  /**
+   * Named ingredients added before, most used first. Left out: the ones never offered
+   * (`util.UNOFFERED`), and a name that is a part's (Tangzhong has rows of its own now).
+   */
   function otherNames() {
-    var count = {}, label = {}, order = [];
+    var count = {}, label = {}, order = [], skip = {};
+    U.UNOFFERED.concat(U.PARTS.map(function (p) { return p.label; })).forEach(function (n) { skip[n.toLowerCase()] = true; });
     state.recipes.forEach(function (r) {
       (r.ingredients || []).forEach(function (raw) {
         var i = U.upgradeIngredient(raw), t = String(i.type || '').trim(), k = t.toLowerCase();
-        if (i.group !== 'other' || !t) return;
+        if (i.group !== 'other' || !t || skip[k]) return;
         if (!count[k]) { count[k] = 0; label[k] = t; order.push(k); }
         count[k]++;
       });
@@ -468,8 +550,8 @@
     var seen = {}, out = [];
     (U.DEFAULT_TYPES[group] || []).forEach(function (t) { seen[t.toLowerCase()] = true; out.push(t); });
     state.recipes.forEach(function (r) {
-      (r.ingredients || []).forEach(function (i) {
-        var t = (i.type || '').trim();
+      (r.ingredients || []).forEach(function (raw) {
+        var i = U.upgradeIngredient(raw), t = (i.type || '').trim();   // as rows are read today: milk powder, not what it was called
         if (i.group === group && t && !seen[t.toLowerCase()]) { seen[t.toLowerCase()] = true; out.push(t); }
       });
     });
@@ -708,12 +790,12 @@
     bread: bread, recipe: recipe, breadsOf: breadsOf,
     lines: lines, lineOf: lineOf, lineById: lineById, tweakOf: tweakOf, tweakTitle: tweakTitle, previewName: previewName,
     groups: groups, groupOf: groupOf, groupByKey: groupByKey, toTry: toTry, setToTryOrder: setToTryOrder,
-    stats: stats, isBakedBread: isBakedBread, bakedOf: bakedOf, firstBake: firstBake,
+    stats: stats, progress: progress, isBakedBread: isBakedBread, bakedOf: bakedOf, firstBake: firstBake,
     recipeFlag: recipeFlag, breadFlag: breadFlag, groupFlag: groupFlag, flagsUsed: flagsUsed, labels: labels,
     labelFlag: labelFlag, parentChoices: parentChoices, renameLabel: renameLabel,
-    labelCover: labelCover, setLabelCover: setLabelCover, groupPhotos: groupPhotos,
+    labelCover: labelCover, setLabelCover: setLabelCover, groupPhotos: groupPhotos, labelDefaults: labelDefaults, setLabelDefaults: setLabelDefaults,
     achievements: achievements, newAchievements: newAchievements, markAchievementsSeen: markAchievementsSeen, justAdded: justAdded,
     names: names, otherNames: otherNames, types: types, sources: sources,
-    saveBread: saveBread, deleteBread: deleteBread, saveRecipes: saveRecipes, deleteRecipe: deleteRecipe
+    saveBread: saveBread, deleteBread: deleteBread, saveRecipes: saveRecipes, deleteRecipe: deleteRecipe, whenRecipe: whenRecipe
   };
 })(typeof window !== 'undefined' ? window : globalThis);
