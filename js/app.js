@@ -1,5 +1,5 @@
-/* The app shell: three tabs, the add button with its two choices (a recipe, or a bake of one
-   already saved), and a stack of pages opened on top. */
+/* The app shell: three tabs, the add button with its choices (a recipe, a bake of one already
+   saved, and the Inbox when rows are waiting there), and a stack of pages opened on top. */
 (function (root) {
   var LGT = root.LGT = root.LGT || {};
   var H = root.htmPreact, html = H.html, useState = H.useState, useEffect = H.useEffect, useRef = H.useRef;
@@ -37,6 +37,9 @@
     var as = useState(null), adding = as[0], setAdding = as[1];      // null | 'sheet' | { files }
     var cs = useState(false), canImport = cs[0], setCanImport = cs[1];
     var ms = useState(false), menu = ms[0], setMenu = ms[1];        // the + button's two choices are showing
+    var ins = useState(null), inbox = ins[0], setInbox = ins[1];     // rows waiting in the Inbox sheet, or null
+    var ios = useState(false), inboxOpen = ios[0], setInboxOpen = ios[1];
+    function checkInbox() { LGT.inbox.load().then(setInbox, function () { setInbox(null); }); }
     var stackRef = useRef(stack), mainRef = useRef(null);
     stackRef.current = stack;
     function put(list) { stackRef.current = list; setStack(list); }
@@ -55,6 +58,8 @@
       return function () { root.removeEventListener('hashchange', onHash); };
     }, []);
     useEffect(function () { if (mainRef.current) mainRef.current.scrollTop = 0; setMenu(false); }, [tab]);
+    useEffect(function () { if (st.phase === 'ready') checkInbox(); }, [st.phase]);
+    useEffect(function () { if (menu) checkInbox(); }, [menu]);
     useEffect(function () {
       if (!menu) return undefined;
       function onKey(e) { if (e.key === 'Escape') setMenu(false); }
@@ -130,7 +135,7 @@
       }
       if (s.kind === 'recipeForm') {
         return html`<${S.RecipeForm} key=${s.key} k=${s.key} at=${s.at} leaving=${s.leaving} recipeId=${s.recipeId} reading=${s.reading}
-          originals=${s.originals} closes=${s.closes} canImport=${canImport} nav=${nav}/>`;
+          originals=${s.originals} closes=${s.closes} inboxRow=${s.inboxRow} addBake=${s.addBake} canImport=${canImport} nav=${nav}/>`;
       }
       return null;
     }
@@ -155,6 +160,8 @@
       ${menu ? html`<div class="fabscrim" onClick=${function () { setMenu(false); }}></div>` : null}
       <div class=${'fabwrap' + (menu ? ' open' : '')}><div class="wrap">
         ${menu ? html`<div class="fabmenu" role="menu">
+          ${inbox && inbox.length ? html`<button type="button" role="menuitem" onClick=${function () { setMenu(false); setInboxOpen(true); }}>
+            <${Icon} name="image"/>Inbox<span class="count">${inbox.length}</span></button>` : null}
           <button type="button" role="menuitem" onClick=${function () { setMenu(false); nav.push({ kind: 'recipeForm' }); }}>
             <${Icon} name="recipes"/>Recipe</button>
           <button type="button" role="menuitem" onClick=${function () { setMenu(false); nav.push({ kind: 'breadForm', pick: true }); }}>
@@ -174,6 +181,14 @@
         onClose=${function () { setAdding(null); }}
         onFiles=${function (files) { setAdding({ files: files }); }}
         onBlank=${function () { setAdding(null); nav.push({ kind: 'recipeForm' }); }}/>` : null}
+      ${inboxOpen && inbox ? html`<${S.InboxSheet} rows=${inbox}
+        onClose=${function () { setInboxOpen(false); }}
+        onChange=${checkInbox}
+        onOpen=${function (x) {
+          setInboxOpen(false);
+          nav.push({ kind: 'recipeForm', reading: x.reading, originals: x.originals, inboxRow: x.inboxRow, addBake: x.addBake });
+          LGT.fx.read();
+        }}/>` : null}
       ${adding && adding.files ? html`<${S.Reader} files=${adding.files}
         onCancel=${function () { setAdding(null); }}
         onDone=${function (result) {

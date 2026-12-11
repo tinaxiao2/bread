@@ -13,6 +13,8 @@ test.after(async () => { await browser.close(); srv.server.close(); });
 async function open(t, o = {}) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 1,
     reducedMotion: o.reducedMotion ? 'reduce' : 'no-preference' });
+  // web fonts are left out, so the flows run without a network
+  await context.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
   if (o.now) await page.clock.setFixedTime(new Date(o.now));      // the day it is, for what depends on the calendar
@@ -29,6 +31,9 @@ async function open(t, o = {}) {
     });
   }
   if (o.flags) await context.addInitScript((f) => localStorage.setItem('lgt-dev-flags', JSON.stringify(f)), o.flags);
+  if (o.inbox) {
+    await context.addInitScript((d) => { if (!localStorage.getItem('lgt-dev-inbox')) localStorage.setItem('lgt-dev-inbox', JSON.stringify(d)); }, o.inbox);
+  }
   if (o.db) {
     await context.addInitScript((d) => { if (!localStorage.getItem('lgt-dev-db')) localStorage.setItem('lgt-dev-db', JSON.stringify(d)); }, o.db);
   }
@@ -1596,6 +1601,66 @@ async function addRecipe(page) {
   await page.getByRole('menuitem', { name: 'Recipe' }).click();
   await page.getByRole('heading', { name: 'New recipe' }).waitFor();
 }
+
+// A 1×1 JPEG, standing in for a photo in the Drive folder.
+const TINY_JPEG = '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
+const INBOX_HEAD = ['added', 'type', 'name', 'recipe', 'images', 'source', 'link', 'notes', 'imported'];
+const INBOX_RECIPE = JSON.stringify({ ingredients: [
+  { group: 'flour', type: 'Bread', amount: '300', unit: 'g', note: '' },
+  { group: 'water', type: 'Warm', amount: '180', unit: 'g', note: '' },
+  { group: 'yeast', type: 'Instant', amount: '4', unit: 'g', note: '' },
+  { group: 'salt', type: '', amount: '6', unit: 'g', note: '' }
+], ovenTemp: 425, ovenMinutes: 30, crust: '', method: 'Mix.\nBake.' });
+
+test('the Inbox: rows from the sheet open in Check recipe with their photos, and are marked once saved or skipped', async (t) => {
+  const page = await open(t, {
+    db: { 'meta/inbox': { sheet: 'sheet-1', tab: 'Inbox', images: 'folder-1' } },
+    inbox: {
+      values: [
+        INBOX_HEAD,
+        ['2026-01-01', 'recipe', 'Example loaf', INBOX_RECIPE, '', '', '', '', 'example'],
+        ['2026-01-02', 'recipe', 'Test boule', INBOX_RECIPE, 'boule_1.jpg', 'Reddit', 'https://example.com/boule', '', ''],
+        ['2026-01-03', 'recipe', 'Skip me', INBOX_RECIPE, '', '', '', '', '']
+      ],
+      images: { 'boule_1.jpg': TINY_JPEG }
+    }
+  });
+  const add = page.getByRole('button', { name: 'Add', exact: true }), menu = page.getByRole('menu');
+  await add.click();
+  const item = menu.getByRole('menuitem', { name: /^Inbox/ });
+  await item.waitFor();
+  assert.equal((await item.innerText()).replace(/\s+/g, ' ').trim(), 'Inbox 2');
+  await item.click();
+  const sheet = page.locator('.sheet');
+  await sheet.getByRole('heading', { name: 'Inbox' }).waitFor();
+  await count(sheet.locator('.inboxrow'), 2);
+
+  // skipping one marks it in the sheet
+  await sheet.locator('.inboxrow', { hasText: 'Skip me' }).getByRole('button', { name: 'Skip', exact: true }).click();
+  await count(sheet.locator('.inboxrow'), 1);
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('lgt-dev-inbox')).values[3][8] === 'skipped');
+
+  // opening one fills Check recipe, photo included
+  await sheet.locator('.inboxrow', { hasText: 'Test boule' }).locator('.opt').click();
+  await page.getByRole('heading', { name: 'Check recipe' }).waitFor();
+  assert.equal(await field(page, 'Name').inputValue(), 'Test boule');
+  assert.equal(await line(page, 'Flour').getByLabel('Amount').inputValue(), '300');
+  await save(page);
+  await formGone(page);
+  await page.waitForFunction(() => /^\d{4}-\d{2}-\d{2}$/.test(JSON.parse(localStorage.getItem('lgt-dev-inbox')).values[2][8]));
+  const saved = await page.evaluate(() => Object.keys(window.__lgtDev.data).filter((k) => k.startsWith('recipes/')).map((k) => window.__lgtDev.data[k]));
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].name, 'Test boule');
+  assert.equal(saved[0].link, 'https://example.com/boule');
+  assert.equal(saved[0].source, 'Reddit');
+  assert.equal(saved[0].originals.length, 1);
+
+  // nothing left waiting: the + button is back to its two choices
+  await add.click();
+  await menu.waitFor();
+  await page.waitForTimeout(200);
+  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Recipe', 'Bake']);
+});
 
 test('the + button offers Recipe or Bake; a new recipe can add its bake', async (t) => {
   const page = await open(t);

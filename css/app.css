@@ -445,6 +445,12 @@ input[type="date"].input::-webkit-datetime-edit { flex: none; }
 .opt small { display: block; font-size: 12.5px; font-weight: 500; color: var(--ink2); }
 .opt input[type="file"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .opt.file { position: relative; overflow: hidden; }
+.inboxrow { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.inboxrow .opt { margin-bottom: 0; }
+.inboxrow .oi .doughfx { width: 40px; height: 40px; }
+.inboxrow .skip { flex: none; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; color: var(--ink2); }
+.inboxrow .skip .icon { width: 20px; height: 20px; }
+.fabmenu .count { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 99px; background: #C27C3A; color: #fff; font-size: 13px; display: grid; place-items: center; }
 .dim.center { align-items: center; padding: 24px; }
 .dialog { width: 100%; max-width: 340px; background: var(--bg); border-radius: 24px; padding: 22px 18px 16px; text-align: center; }
 .dialog h2 { font-size: 21px; font-weight: 640; margin-bottom: 18px; }

@@ -21,7 +21,7 @@
   }
   function draftFromReading(reading) {
     return {
-      name: reading.name, method: reading.method, source: reading.source, link: '', parent: '', flag: '', parentFlag: '',
+      name: reading.name, method: reading.method, source: reading.source, link: reading.link || '', parent: '', flag: '', parentFlag: '',
       originals: [], basedOn: null, index: 0,
       variants: reading.variants.map(function (v, i) {
         var d = importer.toDraft(reading, i);
@@ -761,7 +761,7 @@
       var existing = props.recipeId ? store.recipe(props.recipeId) : null;
       init.current = {
         draft: props.reading ? draftFromReading(props.reading) : existing ? draftFromRecipe(existing) : blankDraft(),
-        pending: props.originals || [], both: false, bake: false
+        pending: props.originals || [], both: false, bake: !!props.addBake
       };
     }
     var fs = useState(init.current), f = fs[0], setF = fs[1];
@@ -784,6 +784,7 @@
         ? d.variants.map(function (v, i) { return { recipe: recipeOf(d, i) }; })
         : [{ id: props.recipeId || null, recipe: recipeOf(d) }];
       store.saveRecipes(list, f.pending).then(function (ids) {
+        if (props.inboxRow) LGT.inbox.mark(props.inboxRow, U.today());
         // also adding a bake: the bread form opens on the recipe just saved (the size chosen, of two)
         var id = f.bake && !editing && ids && ids.length ? ids[Math.min(f.both ? d.index : 0, ids.length - 1)] : null;
         if (!id) {
@@ -863,6 +864,38 @@
       <button type="button" class="opt" onClick=${props.onBlank}>
         <span class="oi"><${Icon} name="edit"/></span><span>Type it in</span>
       </button>
+    <//>`;
+  }
+
+  /** Rows waiting in the Inbox sheet: tap one to check it as a recipe, or skip it. */
+  function InboxSheet(props) {
+    var s = useState(null), busy = s[0], setBusy = s[1];
+    var gone = useState({}), skipped = gone[0], setSkipped = gone[1];
+    var rows = props.rows.filter(function (r) { return !skipped[r.row]; });
+    function open(row) {
+      if (busy) return;
+      var reading;
+      try { reading = LGT.inbox.readingOf(row, LGT.machine); } catch (e) { return; }
+      setBusy(row.row);
+      LGT.inbox.photos(row).then(function (blobs) {
+        props.onOpen({ reading: reading, originals: blobs, inboxRow: row, addBake: row.type === 'bake' });
+      });
+    }
+    function skip(row) {
+      var next = Object.assign({}, skipped); next[row.row] = true; setSkipped(next);
+      LGT.inbox.mark(row, 'skipped').then(props.onChange);
+    }
+    return html`<${ui.Sheet} title="Inbox" onClose=${props.onClose}>
+      ${rows.map(function (row) {
+        return html`<div class="inboxrow" key=${row.row}>
+          <button type="button" class="opt" disabled=${!!busy} onClick=${function () { open(row); }}>
+            <span class="oi">${busy === row.row ? html`<${ui.Dough} stage=${1}/>` : html`<${Icon} name=${row.type === 'bake' ? 'loaf' : 'recipes'}/>`}</span>
+            <span>${row.name || '–'}${row.added ? html`<small>${U.fmtDate(row.added)}</small>` : null}</span>
+          </button>
+          <button type="button" class="skip" aria-label="Skip" disabled=${!!busy} onClick=${function () { skip(row); }}>
+            <${Icon} name="close"/></button>
+        </div>`;
+      })}
     <//>`;
   }
 
@@ -1069,6 +1102,6 @@
 
   LGT.screens = {
     Gallery: Gallery, BreadPage: BreadPage, Recipes: Recipes, RecipePage: RecipePage,
-    Stats: Stats, BreadForm: BreadForm, RecipeForm: RecipeForm, AddRecipeSheet: AddRecipeSheet, Reader: Reader
+    Stats: Stats, BreadForm: BreadForm, RecipeForm: RecipeForm, AddRecipeSheet: AddRecipeSheet, InboxSheet: InboxSheet, Reader: Reader
   };
 })(typeof window !== 'undefined' ? window : globalThis);

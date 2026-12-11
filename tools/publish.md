@@ -14,7 +14,9 @@ title with the artifact tools (`list_artifacts`); its link is not kept in this p
    then `declare_capabilities` with the whole declaration:
 
    ```json
-   {"db": {"rules": [{"path": "", "read": "admin", "write": "admin"}]}, "assets": {}, "sample": {"images": true}}
+   {"db": {"rules": [{"path": "", "read": "admin", "write": "admin"}]}, "assets": {}, "sample": {"images": true},
+    "mcp": {"servers": [{"server": "Google Sheets", "tools": ["get_values", "update_values"]},
+                        {"server": "Google Drive", "tools": ["search_files", "download_file_content"]}]}}
    ```
 
    Gaining a capability: declare first, then publish the code that uses it.

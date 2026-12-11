@@ -4,7 +4,9 @@
 
    Behaviour can be steered from localStorage before the page loads:
      lgt-dev-flags   {"noDb":true,"noAssets":true,"noSample":true,"sampleError":"rate_limited","sampleDelay":300}
-     lgt-dev-sample  the JSON the recipe reader should answer with */
+     lgt-dev-sample  the JSON the recipe reader should answer with
+     lgt-dev-inbox   {"values":[[header…],[row…]], "images":{"name.jpg":"<base64>"}}: the Inbox sheet and
+                     its photos, served through a stand-in for the Google Sheets and Drive connectors */
 (function () {
   if (window.claude) return;
 
@@ -205,15 +207,46 @@
     });
   };
 
+  // ---------- mcp: the Google Sheets and Drive connectors, for the Inbox ----------
+  var inbox = read('lgt-dev-inbox', null), mcpCalls = [];
+  function mcpCall(server, tool, input) {
+    mcpCalls.push({ server: server, tool: tool, input: input });
+    return new Promise(function (resolve, reject) {
+      later(function () {
+        if (!inbox) return reject({ code: 'server_not_connected', message: 'not connected' });
+        var images = inbox.images || {}, names = Object.keys(images);
+        if (tool === 'get_values') return resolve({ content: [], payload: { range: input.range, values: inbox.values } });
+        if (tool === 'update_values') {
+          var m = /!([A-Z]+)(\d+)$/.exec(input.range), col = m[1].charCodeAt(0) - 65, row = +m[2] - 1;
+          while (inbox.values[row].length <= col) inbox.values[row].push('');
+          inbox.values[row][col] = input.values[0][0];
+          try { localStorage.setItem('lgt-dev-inbox', JSON.stringify(inbox)); } catch (e) {}
+          return resolve({ content: [], payload: { status: 'success' } });
+        }
+        if (tool === 'search_files') {
+          return resolve({ content: [], payload: { files: names.map(function (n, i) { return { id: 'f' + i, title: n }; }) } });
+        }
+        if (tool === 'download_file_content') {
+          var n = names[+String(input.fileId).slice(1)];
+          return n ? resolve({ content: [{ type: 'resource', resource: { uri: 'x', mimeType: 'image/jpeg', blob: images[n] } }] })
+            : reject({ code: 'tool_error', message: 'not found' });
+        }
+        reject({ code: 'not_in_manifest', message: tool });
+      });
+    });
+  }
+  var mcp = { callTool: mcpCall };
+
   var caps = {
     db: flags.noDb ? null : db,
     assets: flags.noAssets ? null : assets,
-    sample: flags.noSample ? null : sample
+    sample: flags.noSample ? null : sample,
+    mcp: flags.noMcp ? null : mcp
   };
   window.claude = {
     use: function (name) {
       return new Promise(function (resolve) { setTimeout(function () { resolve(caps[name] || null); }, 20); });
     }
   };
-  window.__lgtDev = { data: data, calls: calls };
+  window.__lgtDev = { data: data, calls: calls, mcpCalls: mcpCalls };
 })();

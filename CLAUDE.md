@@ -30,7 +30,8 @@ runtime.
   uses that icon, not the page's own `icons/` or `thumb.png`. **The owner chose the book:
   publish with `icon: "recipe"` or leave `icon` out, never another word.**
 - Capabilities declared: `db` (breads and recipes), `assets` (photos), `sample` with
-  images (reading a recipe from a picture).
+  images (reading a recipe from a picture), `mcp` with the owner's Google Sheets and Google
+  Drive connectors (the Inbox).
 - There is no build step. The files in `tools/publish.md` are published as they are.
 - The page must stay within the artifact rules: classic `<script src>` tags, no service
   worker, no `alert`/`confirm`/`prompt`, no direct camera access (a file input is used),
@@ -47,6 +48,7 @@ runtime.
 - `js/platform.js` – access to the artifact capabilities
 - `js/store.js` – data layer: live lists, saving, photo upload
 - `js/importer.js` – reading a recipe from an image
+- `js/inbox.js` – the Inbox: rows ChatGPT adds to her Google Sheet, read through her connectors
 - `js/fx.js` – celebrations: sparks, the achievement card, the little loaf for a bake's photos,
   where a page opens from, and the small things that pop out of a tap
 - `js/ui.js`, `js/fields.js`, `js/screens.js`, `js/app.js` – the interface
@@ -57,7 +59,7 @@ runtime.
 
 ## Data
 
-Two collections and three documents in the artifact database:
+Two collections and four documents in the artifact database:
 
 - `breads/{id}`: `name`, `date` (YYYY-MM-DD, or '' for "–": not baked yet), `recipeId` (or null), `photos` (list of
   `{full, thumb, stage}` asset ids, cover first; `stage` is `knead`, `proof`, `proofed` or `bake`, or absent;
@@ -79,6 +81,8 @@ Two collections and three documents in the artifact database:
   from; all keyed by the label lower-cased.
 - `meta/achievements`: `seen` — the achievements already celebrated (id → the day), so each card
   shows once. Whether one is earned is never stored: it is worked out from the log.
+- `meta/inbox`: `sheet` (the Inbox spreadsheet's id), `tab` (its tab, `Inbox`), `images` (the
+  Drive folder its photos are in). Kept here, never in this public repository.
 - `meta/order`: `toTry` — the owner's ranking of recipes to try, as group keys (`label:<label>` or
   `line:<id>`; keys from before, a lower-cased name, are still read). Recipes not in it come last.
 
@@ -160,6 +164,14 @@ These are decisions the owner made. Keep them.
   straight away. Bake is a bake of a recipe already saved: the bread form opens on the list of
   recipes; tapped away, it is a blank bread (with nothing saved yet it opens blank). Add recipe
   on the Recipes tab is unchanged.
+- **The Inbox** (`js/inbox.js`): the owner has ChatGPT add recipes to a Google Sheet (tab Inbox:
+  added, type, name, recipe — one JSON object —, images, source, link, notes, imported) and
+  their photos to a Drive folder. When rows are waiting (`imported` empty), the + button shows a
+  third choice, **Inbox** with their count; it opens a sheet of the rows. Tapping one opens Check
+  recipe filled from it, its photos (named in `images`, found in the folder) kept as the recipe's
+  originals, Add bake ticked for a row of type `bake`; saving writes the day into `imported`. The
+  × on a row writes `skipped`. A row marked `example` is never offered. The sheet's columns are
+  found by the header row's names. The dev stand-in serves a sheet from `lgt-dev-inbox`.
 - **From photo on New bread saves a recipe, not a bread**: it opens Check recipe on top of the
   bread form; saving closes both and the recipe goes to To try. Cancel returns to the bread form.
 - **Sources from Reddit are just "Reddit"** (`util.cleanSource`, applied on save, when
