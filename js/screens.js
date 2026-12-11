@@ -29,6 +29,21 @@
       })
     };
   }
+  /**
+   * A saved recipe with a reading laid over it (the Inbox's Overwrite): the reading's ingredients,
+   * method, source, link, oven and crust replace the recipe's wherever the reading has them; its
+   * name, label, flag, programs and proofs stay, so the breads on it stay with it.
+   */
+  function overwrite(saved, read) {
+    var rv = read.variants[0], sv = saved.variants[0], bake = Object.assign({}, sv.bake);
+    ['ovenTemp', 'ovenMinutes', 'crust'].forEach(function (k) {
+      if (rv.bake[k] !== null && rv.bake[k] !== undefined && rv.bake[k] !== '') bake[k] = rv.bake[k];
+    });
+    var out = Object.assign({}, saved, { variants: [Object.assign({}, sv, {
+      ingredients: rv.ingredients.length ? rv.ingredients : sv.ingredients, bake: bake })] });
+    ['method', 'source', 'link'].forEach(function (k) { if (read[k]) out[k] = read[k]; });
+    return out;
+  }
   function recipeOf(d, index) {
     var v = d.variants[index === undefined ? d.index : index];
     return {
@@ -760,7 +775,8 @@
     if (!init.current) {
       var existing = props.recipeId ? store.recipe(props.recipeId) : null;
       init.current = {
-        draft: props.reading ? draftFromReading(props.reading) : existing ? draftFromRecipe(existing) : blankDraft(),
+        draft: props.reading && existing ? overwrite(draftFromRecipe(existing), draftFromReading(props.reading))
+          : props.reading ? draftFromReading(props.reading) : existing ? draftFromRecipe(existing) : blankDraft(),
         pending: props.originals || [], both: false, bake: !!props.addBake
       };
     }
@@ -872,13 +888,21 @@
     var s = useState(null), busy = s[0], setBusy = s[1];
     var gone = useState({}), skipped = gone[0], setSkipped = gone[1];
     var rows = props.rows.filter(function (r) { return !skipped[r.row]; });
+    var as = useState(null), ask = as[0], setAsk = as[1];          // a row whose name is a saved recipe's
     function open(row) {
       if (busy) return;
       var reading;
       try { reading = LGT.inbox.readingOf(row, LGT.machine); } catch (e) { return; }
+      var key = U.nameKey(reading.name), line = store.lines().filter(function (l) { return U.nameKey(l.name) === key; })[0];
+      if (line) setAsk({ row: row, reading: reading, line: line });
+      else go(row, reading, null);
+    }
+    function go(row, reading, line) {
+      setAsk(null);
       setBusy(row.row);
       LGT.inbox.photos(row).then(function (blobs) {
-        props.onOpen({ reading: reading, originals: blobs, inboxRow: row, addBake: row.type === 'bake' });
+        props.onOpen({ reading: reading, originals: blobs, inboxRow: row, addBake: !line && row.type === 'bake',
+          recipeId: line ? line.latest.id : null });
       });
     }
     function skip(row) {
@@ -896,6 +920,9 @@
             <${Icon} name="close"/></button>
         </div>`;
       })}
+      ${ask ? html`<${ui.Confirm} title=${'Overwrite ' + ask.line.name + '?'} action="Overwrite" cancel="New recipe"
+        onConfirm=${function () { go(ask.row, ask.reading, ask.line); }}
+        onCancel=${function () { go(ask.row, ask.reading, null); }}/>` : null}
     <//>`;
   }
 

@@ -1662,6 +1662,45 @@ test('the Inbox: rows from the sheet open in Check recipe with their photos, and
   assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Recipe', 'Bake']);
 });
 
+test('an Inbox row named like a saved recipe asks first; Overwrite fills that recipe and its breads stay on it', async (t) => {
+  const page = await open(t, {
+    db: {
+      'meta/inbox': { sheet: 'sheet-1', tab: 'Inbox', images: 'folder-1' },
+      'recipes/s1': { name: 'Test Boule', ingredients: [{ group: 'flour', type: 'AP', amount: '100', unit: 'g' }],
+        bake: { programs: [8], proof: ['fridge'], proofOvernight: true }, method: '', source: '', link: '', parent: 'Boules', flag: 'FR',
+        line: 's1', tweak: 1, originals: [], basedOn: null, createdAt: 1, updatedAt: 1 },
+      'breads/b1': { name: 'Test Boule', date: '2026-01-05', recipeId: 's1', photos: [], photo: null, comments: '',
+        notes: { crust: '', crumb: '', taste: '' }, ratings: { crust: 4, crumb: 4, taste: 4 }, createdAt: 2, updatedAt: 2 }
+    },
+    inbox: { values: [INBOX_HEAD, ['2026-01-06', 'recipe', 'test boule', INBOX_RECIPE, '', 'ChatGPT', '', '', '']], images: {} }
+  });
+  const add = page.getByRole('button', { name: 'Add', exact: true }), menu = page.getByRole('menu');
+  await add.click();
+  await menu.getByRole('menuitem', { name: /^Inbox/ }).click();
+  await page.locator('.sheet .inboxrow .opt').click();
+  const ask = page.getByRole('alertdialog');
+  await ask.getByRole('heading', { name: 'Overwrite Test Boule?' }).waitFor();
+  assert.deepEqual(await ask.getByRole('button').allInnerTexts(), ['New recipe', 'Overwrite']);
+  await ask.getByRole('button', { name: 'Overwrite' }).click();
+  await page.getByRole('heading', { name: 'Check recipe' }).waitFor();
+  assert.equal(await field(page, 'Name').inputValue(), 'Test Boule');
+  assert.equal(await line(page, 'Flour').getByLabel('Amount').inputValue(), '300');
+  await save(page);
+  await formGone(page);
+  await page.waitForFunction(() => /^\d{4}-/.test(JSON.parse(localStorage.getItem('lgt-dev-inbox')).values[1][8]));
+  const data = await page.evaluate(() => window.__lgtDev.data);
+  const recipes = Object.keys(data).filter((k) => k.startsWith('recipes/'));
+  assert.deepEqual(recipes, ['recipes/s1'], 'no new recipe');
+  const r = data['recipes/s1'];
+  assert.equal(r.ingredients.find((i) => i.group === 'flour').amount, '300');
+  assert.equal(r.method, 'Mix.\nBake.');
+  assert.equal(r.bake.ovenTemp, 425);
+  assert.deepEqual(r.bake.proof, ['fridge'], 'its proofs stay');
+  assert.equal(r.parent, 'Boules');
+  assert.equal(r.flag, 'FR');
+  assert.equal(data['breads/b1'].recipeId, 's1');
+});
+
 test('the + button offers Recipe or Bake; a new recipe can add its bake', async (t) => {
   const page = await open(t);
   const add = page.getByRole('button', { name: 'Add', exact: true }), menu = page.getByRole('menu');

@@ -114,7 +114,7 @@ These are decisions the owner made. Keep them.
     breads still called by its old name ("Old", "Old II") (`store.renameBreads`).
   - A **tweak** is one document: a distinct set of ingredients and baking details. Tweaks are
     numbered I, II, III in the order made (`util.roman`).
-- **Names never join anything.** A recipe goes under a label only through the Parent field. A
+- **Names never join anything** (the Inbox's Overwrite is the one exception, and it asks). A recipe goes under a label only through the Parent field. A
   bread joins a recipe only when it was started from one (Bake again, Bake this, Use recipe, or
   a name suggestion tapped in the bread form). Typing a saved recipe's name makes a new recipe.
 - **Where a bread's tweak goes** (`util.planRecipeSave`): on the recipe's tweak with the same
@@ -169,7 +169,13 @@ These are decisions the owner made. Keep them.
   their photos to a Drive folder. When rows are waiting (`imported` empty), the + button shows a
   third choice, **Inbox** with their count; it opens a sheet of the rows. Tapping one opens Check
   recipe filled from it, its photos (named in `images`, found in the folder) kept as the recipe's
-  originals, Add bake ticked for a row of type `bake`; saving writes the day into `imported`. The
+  originals, Add bake ticked for a row of type `bake`; saving writes the day into `imported`.
+  When the row's name is a saved recipe's (capitals and spaces aside), it asks first: **Overwrite
+  {name}?** with **New recipe** and **Overwrite**. Overwrite opens that recipe's latest tweak in
+  Check recipe with the row's ingredients, method, source, link, oven and crust laid over it
+  (wherever the row has them); its name, label, flag, programs and proofs stay, and it saves onto
+  that tweak, so the breads on it stay with it. The owner chose this: a recipe she logged with
+  partial details is completed by ChatGPT. The
   × on a row writes `skipped`. A row marked `example` is never offered. The sheet's columns are
   found by the header row's names. The dev stand-in serves a sheet from `lgt-dev-inbox`.
 - **From photo on New bread saves a recipe, not a bread**: it opens Check recipe on top of the

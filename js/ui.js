@@ -196,7 +196,7 @@
       <div class="dialog" role="alertdialog" aria-modal="true">
         <h2 class="serif">${props.title}</h2>
         <div class="cols">
-          <button type="button" class="btn ghost" onClick=${props.onCancel}>Cancel</button>
+          <button type="button" class="btn ghost" onClick=${props.onCancel}>${props.cancel || 'Cancel'}</button>
           <button type="button" class="btn primary" onClick=${props.onConfirm}>${props.action}</button>
         </div>
       </div>

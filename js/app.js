@@ -186,7 +186,7 @@
         onChange=${checkInbox}
         onOpen=${function (x) {
           setInboxOpen(false);
-          nav.push({ kind: 'recipeForm', reading: x.reading, originals: x.originals, inboxRow: x.inboxRow, addBake: x.addBake });
+          nav.push({ kind: 'recipeForm', reading: x.reading, originals: x.originals, inboxRow: x.inboxRow, addBake: x.addBake, recipeId: x.recipeId });
           LGT.fx.read();
         }}/>` : null}
       ${adding && adding.files ? html`<${S.Reader} files=${adding.files}
