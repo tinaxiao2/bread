@@ -145,8 +145,8 @@ These are decisions the owner made. Keep them.
   then "New…" to type a new label.
 - **Recipes to try are ranked** by dragging their rows (same hold-then-drag as photos,
   `ui.useDragOrder`).
-- **Gallery has a Recipes · All toggle** (top right). The app always opens on **Recipes, by
-  Rating**; a change holds while the app is open (sessionStorage), not to the next opening. All is every
+- **Gallery has a Recipes · All toggle** (top right). The app opens on the view and order last
+  chosen, remembered on the device (localStorage); **Recipes, by Rating** the first time. All is every
   entry; Recipes is one tile per label (or recipe with no label) that has been baked. Tiles show the rating at the
   top left, where Dough shows on an entry not baked yet (dough is not rated). In the Recipes view the number of baked entries is a toffee-brown (#C27C3A)
   bubble at the top right, sized like an iPhone badge on an app icon (about a third of the
@@ -260,6 +260,9 @@ These are decisions the owner made. Keep them.
   cup, and flour is shown in pounds (`util.fmtWeight`). Time is machine programs + Bake's added time + proofing (a night counts as 8 hours) + oven. A split copy's dough
   (flour, machine time, proofing) is counted once, with the entry it came from. The favorite
   is the label (or recipe with no label) with the most entries.
+- **Calendar** (🗓️, on Stats; `BakeCalendar`): the month, each day with a bake showing its photo
+  (or its bread's emoji), several bakes a small stack with the count in a bubble; one opens its
+  bread, several open a sheet of them. The arrows go back to the first bake and up to this month.
 - **Your progress** (📈, on Stats after the four number tiles; full width, two tiles tall): graphs
   of the log over time, one at a time, chosen with emoji tabs: 🍞 loaves so far, ⭐ each bake's
   rating, 🌾 flour so far, 📖 recipes baked so far, 🌍 countries so far (`store.progress`,

@@ -267,6 +267,30 @@ button:focus-visible, a:focus-visible, select:focus-visible, label:focus-within 
 .covers button img { width: 100%; height: 100%; object-fit: cover; }
 .covers button.on::after { content: ""; position: absolute; inset: 0; border-radius: 12px; box-shadow: inset 0 0 0 3px var(--crust); }
 .listsort { display: flex; justify-content: flex-end; margin: 10px 14px -4px; }
+/* the month's calendar: a day with bakes shows its photo, several are a small stack with the count in a bubble */
+.cal .lrow { align-items: center; }
+.cal .lrow .label { margin-bottom: 0; }
+.cmonth { display: flex; align-items: center; gap: 2px; margin-right: -8px; }
+.cmonth span { font-size: 14px; font-weight: 700; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cmonth button { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; color: var(--crust); }
+.cmonth button:disabled { color: var(--line); cursor: default; }
+.cmonth .icon { width: 18px; height: 18px; stroke-width: 2.3; }
+.cgrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 9px 7px; margin-top: 10px; padding: 0 2px 0 6px; }
+.cgrid .wd { text-align: center; font-size: 11px; font-weight: 700; color: var(--ink3); }
+.cday { position: relative; aspect-ratio: 1; min-width: 0; }
+.cday > .cnum { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 10px; font-size: 13px; font-weight: 600; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.cday.today > .cnum { background: var(--butter); color: var(--crust-d); font-weight: 800; }
+.cday .cpic { position: relative; z-index: 1; display: block; width: 100%; height: 100%; border-radius: 10px; overflow: hidden; background: var(--butter); box-shadow: 0 3px 8px -4px rgba(60, 40, 20, .5); }
+.cday.today .cpic { box-shadow: 0 0 0 2px var(--crust), 0 3px 8px -4px rgba(60, 40, 20, .5); }
+.cday .cpic img { width: 100%; height: 100%; object-fit: cover; }
+.cday .cpic .cem { position: absolute; inset: 0; display: grid; place-items: center; padding-bottom: 5px; font-size: 19px; line-height: 1; }
+.cday .cpic .cnum { position: absolute; left: 4px; bottom: 2px; font-size: 10.5px; font-weight: 800; line-height: 1.2; color: var(--crust-d); font-variant-numeric: tabular-nums; }
+.cday .cpic.has .cnum { color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .75); }
+.cday .clayer { position: absolute; inset: 0; border-radius: 10px; border: 1px solid rgba(255, 253, 248, .9); box-shadow: 0 1px 4px -2px rgba(60, 40, 20, .3); }
+.cday .clayer.l1 { transform: translate(-3px, -3px); background: #DCCAAC; }
+.cday .clayer.l2 { transform: translate(-6px, -6px); background: #E6D8C0; }
+.cday .cbadge { position: absolute; z-index: 2; top: -7px; right: -7px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--toffee); color: #fff; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; box-shadow: 0 1px 4px rgba(0, 0, 0, .22); }
+.gal.calsheet { padding: 4px 0 10px; }
 .statsort { grid-column: 1 / -1; display: flex; justify-content: flex-end; margin: 4px 0 -4px; }
 .stat .lrow .n { padding-right: 25px; font-size: 15px; font-weight: 700; color: var(--ink2); font-variant-numeric: tabular-nums; }
 .stat .tilehead { display: block; width: 100%; text-align: left; color: inherit; }

@@ -26,8 +26,8 @@ async function open(t, o = {}) {
   // the app opens on Recipes by Rating; most flows look at every entry, newest first
   if (!o.fresh) {
     await context.addInitScript(() => {
-      if (!sessionStorage.getItem('lgt-gallery-view')) sessionStorage.setItem('lgt-gallery-view', 'all');
-      if (!sessionStorage.getItem('lgt-gallery-sort')) sessionStorage.setItem('lgt-gallery-sort', 'recent');
+      if (!localStorage.getItem('lgt-gallery-view')) localStorage.setItem('lgt-gallery-view', 'all');
+      if (!localStorage.getItem('lgt-gallery-sort')) localStorage.setItem('lgt-gallery-sort', 'recent');
     });
   }
   if (o.flags) await context.addInitScript((f) => localStorage.setItem('lgt-dev-flags', JSON.stringify(f)), o.flags);

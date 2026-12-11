@@ -285,9 +285,9 @@
     var hello = useRef(!opened), title = useRef(null);
     opened = true;
     useEffect(function () { if (hello.current) LGT.fx.hello(title.current); }, []);
-    // The app opens on Recipes, by Rating; a change holds until the app is opened again.
-    var vs = useState(remembered(VIEW_KEY, ['recipes', 'all'], 'recipes', true)), view = vs[0], setView = vs[1];
-    var ss = useState(remembered(SORT_KEY, SORTS.map(function (o) { return o[0]; }), 'rating', true)), sort = ss[0], setSort = ss[1];
+    // The app opens on whatever view and order were last chosen (Recipes, by Rating, the first time).
+    var vs = useState(remembered(VIEW_KEY, ['recipes', 'all'], 'recipes')), view = vs[0], setView = vs[1];
+    var ss = useState(remembered(SORT_KEY, SORTS.map(function (o) { return o[0]; }), 'rating')), sort = ss[0], setSort = ss[1];
     var nav = props.nav;
     var label = SORTS.filter(function (o) { return o[0] === sort; })[0][1];
     return html`<div class="wrap">
@@ -299,12 +299,12 @@
           <div class="toggle" role="tablist">
             ${[['recipes', 'Recipes'], ['all', 'All']].map(function (o) {
               return html`<button type="button" role="tab" key=${o[0]} aria-selected=${view === o[0]} class=${view === o[0] ? 'on' : ''}
-                onClick=${function () { setView(o[0]); remember(VIEW_KEY, o[0], true); }}>${o[1]}</button>`;
+                onClick=${function () { setView(o[0]); remember(VIEW_KEY, o[0]); }}>${o[1]}</button>`;
             })}
           </div>
           <div class="sortby">
             <${Icon} name="sort"/><span>${label}</span>
-            <select id="f-sort" aria-label="Filter by" value=${sort} onChange=${function (e) { setSort(e.target.value); remember(SORT_KEY, e.target.value, true); }}>
+            <select id="f-sort" aria-label="Filter by" value=${sort} onChange=${function (e) { setSort(e.target.value); remember(SORT_KEY, e.target.value); }}>
               ${SORTS.map(function (o) { return html`<option key=${o[0]} value=${o[0]}>${o[1]}</option>`; })}
             </select>
           </div>
@@ -1018,6 +1018,69 @@
       <${More} total=${list.length} rows=${ACHIEVEMENT_ROWS} open=${all} onToggle=${function () { setAll(!all); }}/>
     </div>`;
   }
+  /**
+   * The month as a calendar: each day with a bake shows its photo (or its bread's emoji), and a
+   * day with several is a small stack with the count in a bubble. One opens its bread; several
+   * open a sheet of them. The arrows go back as far as the first bake and up to this month.
+   */
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function BakeCalendar(props) {
+    var nav = props.nav, today = U.today(), now = U.parseDate(today) || new Date();
+    var ms = useState(function () { return new Date(now.getFullYear(), now.getMonth(), 1); }), month = ms[0], setMonth = ms[1];
+    var ds = useState(null), day = ds[0], setDay = ds[1];
+    var y = month.getFullYear(), m = month.getMonth(), prefix = y + '-' + pad2(m + 1);
+    var dated = (props.breads || []).filter(function (b) { return b.date; }), byDay = {}, earliest = '';
+    dated.forEach(function (b) {
+      var k = String(b.date);
+      if (!earliest || k < earliest) earliest = k;
+      if (k.slice(0, 7) === prefix) (byDay[k] = byDay[k] || []).push(b);
+    });
+    Object.keys(byDay).forEach(function (k) { byDay[k].sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); }); });
+    var canBack = !!earliest && earliest.slice(0, 7) < prefix;
+    var canNext = new Date(y, m + 1, 1) <= now;
+    var lead = new Date(y, m, 1).getDay(), count = new Date(y, m + 1, 0).getDate(), cells = [];
+    for (var i = 0; i < lead; i++) cells.push(null);
+    for (var d = 1; d <= count; d++) cells.push(d);
+    function go(step) { setMonth(new Date(y, m + step, 1)); }
+    var title = month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    var open = day ? byDay[day] || [] : [];
+    return html`<div class="stat wide cal">
+      <div class="lrow"><span class="label"><${Em} e="🗓️"/>Calendar</span>
+        <div class="cmonth">
+          <button type="button" aria-label="Previous month" disabled=${!canBack} onClick=${function () { go(-1); }}><${Icon} name="back"/></button>
+          <span>${title}</span>
+          <button type="button" aria-label="Next month" disabled=${!canNext} onClick=${function () { go(1); }}><${Icon} name="next"/></button>
+        </div>
+      </div>
+      <div class="cgrid" key=${prefix}>
+        ${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(function (w, n) { return html`<span class="wd" key=${'w' + n} aria-hidden="true">${w}</span>`; })}
+        ${cells.map(function (d, n) {
+          if (d === null) return html`<span key=${'e' + n}></span>`;
+          var key = prefix + '-' + pad2(d), list = byDay[key] || [], isToday = key === today;
+          if (!list.length) return html`<div class=${'cday' + (isToday ? ' today' : '')} key=${key}><span class="cnum">${d}</span></div>`;
+          var withPhoto = list.filter(function (b) { return U.photosOf(b).length; }), shown = withPhoto[withPhoto.length - 1] || list[list.length - 1];
+          var cover = U.photosOf(shown)[0], layers = Math.min(list.length - 1, 2);
+          return html`<div class=${'cday baked' + (isToday ? ' today' : '')} key=${key}>
+            ${[2, 1].filter(function (k) { return k <= layers; }).map(function (k) { return html`<span class=${'clayer l' + k} key=${k} aria-hidden="true"></span>`; })}
+            <button type="button" class=${'cpic' + (cover ? ' has' : '')}
+              aria-label=${U.fmtDate(key) + ': ' + list.map(function (b) { return b.name; }).join(', ')}
+              onClick=${function () { if (list.length === 1) nav.push({ kind: 'bread', id: list[0].id }); else setDay(key); }}>
+              ${cover ? html`<${ui.Photo} id=${cover.thumb || cover.full}/>` : html`<span class="cem" aria-hidden="true">${LGT.fx.breadEmoji(shown.name)}</span>`}
+              <span class="cnum" aria-hidden="true">${d}</span>
+            </button>
+            ${list.length > 1 ? html`<span class="cbadge" aria-hidden="true">${list.length}</span>` : null}
+          </div>`;
+        })}
+      </div>
+      ${day && open.length ? html`<${ui.Sheet} title=${U.fmtDate(day)} onClose=${function () { setDay(null); }}>
+        <div class="gal calsheet">
+          ${open.map(function (b) {
+            return html`<${Tile} key=${b.id} bread=${b} onOpen=${function () { setDay(null); nav.push({ kind: 'bread', id: b.id }); }}/>`;
+          })}
+        </div>
+      <//>` : null}
+    </div>`;
+  }
   function Stats(props) {
     var st = store.stats(), nav = props.nav, box = useRef(null);
     var os = useState({}), open = os[0], setOpen = os[1];
@@ -1054,6 +1117,7 @@
         <//>
         <${NumberTile} emoji="🌍" label="Countries" value=${st.countries.length} wide=${secondRow}/>
         <${LGT.progress.Progress} nav=${nav}/>
+        <${BakeCalendar} breads=${props.state.breads} nav=${nav}/>
         <div class="stat wide"><span class="label"><${Em} e="❤️"/>Most baked</span>
           <${Pick} item=${st.favorite} nav=${nav}>${st.favorite ? html`<small>${st.favorite.count}×</small>` : null}<//>
         </div>
