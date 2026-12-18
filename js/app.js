@@ -60,6 +60,25 @@
     useEffect(function () { if (mainRef.current) mainRef.current.scrollTop = 0; setMenu(false); }, [tab]);
     useEffect(function () { if (st.phase === 'ready') checkInbox(); }, [st.phase]);
     useEffect(function () { if (menu) checkInbox(); }, [menu]);
+    // Baked recipes go to the Menu tab, a few seconds after the log settles.
+    useEffect(function () {
+      if (st.phase !== 'ready') return undefined;
+      var t = setTimeout(LGT.toMenu.sync, 3000);
+      return function () { clearTimeout(t); };
+    }, [st.phase, st.breads, st.recipes]);
+    // A link with #recipe-<id> (from Menu) opens that recipe.
+    useEffect(function () {
+      if (st.phase !== 'ready') return undefined;
+      function open() {
+        var l = LGT.store.lineById(LGT.toMenu.idFromHash(root.location.hash));
+        if (!l) return;
+        go('recipes');
+        nav.push({ kind: 'recipe', id: l.latest.id });
+      }
+      open();
+      root.addEventListener('hashchange', open);
+      return function () { root.removeEventListener('hashchange', open); };
+    }, [st.phase]);
     useEffect(function () {
       if (!menu) return undefined;
       function onKey(e) { if (e.key === 'Escape') setMenu(false); }

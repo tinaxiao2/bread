@@ -6,7 +6,8 @@
      lgt-dev-flags   {"noDb":true,"noAssets":true,"noSample":true,"sampleError":"rate_limited","sampleDelay":300}
      lgt-dev-sample  the JSON the recipe reader should answer with
      lgt-dev-inbox   {"values":[[header…],[row…]], "images":{"name.jpg":"<base64>"}}: the Inbox sheet and
-                     its photos, served through a stand-in for the Google Sheets and Drive connectors */
+                     its photos, served through a stand-in for the Google Sheets and Drive connectors;
+                     "tabs":{"Menu":[[header…]]} adds other tabs of the same sheet (the Menu feed) */
 (function () {
   if (window.claude) return;
 
@@ -215,11 +216,19 @@
       later(function () {
         if (!inbox) return reject({ code: 'server_not_connected', message: 'not connected' });
         var images = inbox.images || {}, names = Object.keys(images);
-        if (tool === 'get_values') return resolve({ content: [], payload: { range: input.range, values: inbox.values } });
+        // the Menu tab is kept apart from the Inbox tab: inbox.tabs.Menu
+        var tab = String(input.range || '').split('!')[0];
+        var sheet = tab === 'Inbox' || !inbox.tabs || !inbox.tabs[tab] ? inbox.values : inbox.tabs[tab];
+        if (tool === 'get_values') return resolve({ content: [], payload: { range: input.range, values: sheet } });
         if (tool === 'update_values') {
-          var m = /!([A-Z]+)(\d+)$/.exec(input.range), col = m[1].charCodeAt(0) - 65, row = +m[2] - 1;
-          while (inbox.values[row].length <= col) inbox.values[row].push('');
-          inbox.values[row][col] = input.values[0][0];
+          var m = /!([A-Z]+)(\d+)(?::[A-Z]+\d+)?$/.exec(input.range), col = m[1].charCodeAt(0) - 65, row = +m[2] - 1;
+          input.values.forEach(function (cells, i) {
+            while (sheet.length <= row + i) sheet.push([]);
+            cells.forEach(function (v, j) {
+              while (sheet[row + i].length <= col + j) sheet[row + i].push('');
+              sheet[row + i][col + j] = v;
+            });
+          });
           try { localStorage.setItem('lgt-dev-inbox', JSON.stringify(inbox)); } catch (e) {}
           return resolve({ content: [], payload: { status: 'success' } });
         }

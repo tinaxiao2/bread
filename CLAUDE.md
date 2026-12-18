@@ -49,6 +49,7 @@ runtime.
 - `js/store.js` – data layer: live lists, saving, photo upload
 - `js/importer.js` – reading a recipe from an image
 - `js/inbox.js` – the Inbox: rows ChatGPT adds to her Google Sheet, read through her connectors
+- `js/tomenu.js` – the Menu feed: a row per baked recipe in the same sheet's Menu tab, for her Menu app
 - `js/fx.js` – celebrations: sparks, the achievement card, the little loaf for a bake's photos,
   where a page opens from, and the small things that pop out of a tap
 - `js/ui.js`, `js/fields.js`, `js/screens.js`, `js/app.js` – the interface
@@ -82,7 +83,8 @@ Two collections and four documents in the artifact database:
 - `meta/achievements`: `seen` — the achievements already celebrated (id → the day), so each card
   shows once. Whether one is earned is never stored: it is worked out from the log.
 - `meta/inbox`: `sheet` (the Inbox spreadsheet's id), `tab` (its tab, `Inbox`), `images` (the
-  Drive folder its photos are in). Kept here, never in this public repository.
+  Drive folder its photos are in), `menu` (the tab the Menu feed writes to, `Menu`) and `app`
+  (this app's own claude.ai link, for the feed's links). Kept here, never in this public repository.
 - `meta/order`: `toTry` — the owner's ranking of recipes to try, as group keys (`label:<label>` or
   `line:<id>`; keys from before, a lower-cased name, are still read). Recipes not in it come last.
 
@@ -178,6 +180,14 @@ These are decisions the owner made. Keep them.
   partial details is completed by ChatGPT. The
   × on a row writes `skipped`. A row marked `example` is never offered. The sheet's columns are
   found by the header row's names. The dev stand-in serves a sheet from `lgt-dev-inbox`.
+- **The Menu feed** (`js/tomenu.js`): her Menu app (a separate artifact, its own repository)
+  takes baked recipes into its Dishes through an inbox of its own. A few seconds after the log
+  loads or changes, every baked recipe (a `line` with a dated bread) that has no row yet in the
+  sheet's Menu tab gets one: added, id (the line id), name, label, flag (the emoji), link,
+  imported. Rows are only ever added, never changed; Menu writes `imported` (the day, or
+  `skipped`). The link is `app#recipe-<id>`, and **`#recipe-<id>` opens that recipe** (its
+  latest tweak's page, over the Recipes tab). Dishes from Bread carry no steps: the link is how
+  she reads the method. Nothing is written without `menu` in `meta/inbox`.
 - **From photo on New bread saves a recipe, not a bread**: it opens Check recipe on top of the
   bread form; saving closes both and the recipe goes to To try. Cancel returns to the bread form.
 - **Sources from Reddit are just "Reddit"** (`util.cleanSource`, applied on save, when

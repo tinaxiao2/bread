@@ -2575,3 +2575,25 @@ test('interface copy follows the owner\'s rules', async (t) => {
   await field(page, 'Added minutes').fill('5');
   await audit('new bread');
 });
+
+test('the Menu feed: each baked recipe is added to the Menu tab once, and its link opens the recipe', async (t) => {
+  const bread = (id, recipeId, date) => ({ name: 'x', date, recipeId, photos: [], photo: null, comments: '',
+    notes: { crust: '', crumb: '', taste: '' }, ratings: { crust: 0, crumb: 0, taste: 0 }, createdAt: 2, updatedAt: 2 });
+  const recipe = (name, line) => ({ name, ingredients: [], bake: { programs: [1] }, method: '', source: '', link: '',
+    parent: '', flag: line === 's1' ? 'FR' : '', line, tweak: 1, originals: [], basedOn: null, createdAt: 1, updatedAt: 1 });
+  const page = await open(t, {
+    db: {
+      'meta/inbox': { sheet: 'sheet-1', tab: 'Inbox', menu: 'Menu', app: 'https://claude.ai/artifact/test' },
+      'recipes/s1': recipe('Baguette', 's1'), 'breads/b1': bread('b1', 's1', '2026-01-05'),
+      'recipes/s2': recipe('Someday loaf', 's2'), 'breads/b2': bread('b2', 's2', '')
+    },
+    inbox: { values: [INBOX_HEAD], tabs: { Menu: [['added', 'id', 'name', 'label', 'flag', 'link', 'imported']] } }
+  });
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('lgt-dev-inbox')).tabs.Menu.length === 2, null, { timeout: 10000 });
+  const tab = await page.evaluate(() => JSON.parse(localStorage.getItem('lgt-dev-inbox')).tabs.Menu);
+  assert.deepEqual(tab[1].slice(1), ['s1', 'Baguette', '', '🇫🇷', 'https://claude.ai/artifact/test#recipe-s1', '']);
+
+  await page.evaluate(() => { location.hash = 'recipe-s1'; });
+  await page.locator('h2.serif', { hasText: 'Baguette' }).waitFor();
+  assert.equal(await page.evaluate(() => location.hash), '#recipes');
+});
